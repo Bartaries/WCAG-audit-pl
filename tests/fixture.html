@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en_pl">
+<head>
+<meta charset="utf-8">
+<title>Fixture – sklep testowy</title>
+<!--
+  Strona testowa skanera: każda sekcja to znana pułapka.
+  Uruchomienie: cd tests && python3 -m http.server 8765
+                node ../engine/wcag_auditor.mjs http://localhost:8765/fixture.html -o /tmp/test.md
+  Oczekiwane m.in.: baner cookies wykryty i zamknięty (H3 „Zaakceptuj ciasteczka” poza zarysem),
+  ukryte H2 pominięte, H1 „Wybierz ofertę dla siebie” pierwszy, nagłówki z Shadow DOM i slotu,
+  lang en_pl → błąd, „Sprawdź” bez kontekstu → błąd 2.4.4, z nagłówkiem → 2.4.9,
+  <button><h3> → błąd 1.3.1, link poza ekranem → fokus niewidoczny, „Kontakt” vs aria-label → 2.5.3.
+  Sekcja „Nadmiarowość” (sekcja 5 raportu): po jednej pułapce na regułę (role, aria-label, title, sąsiednie
+  linki, linki pomijające, tabindex, alt, symbole, describedby, regiony) + 3 reguły WCAG: 3.1.2 („Skip to main
+  content”, „basket, 0 item”), F32 („O F E R T A”), F71 (𝐏𝐫𝐨𝐦𝐨𝐜𝐣𝐚).
+  NIE mogą zostać zgłoszone: „Sprawdź ofertę telewizji” (widoczny tekst na początku), „Napisz e-mail”, „Kup online”,
+  „Sieć Kometa-Net i Wi-Fi w domu”, „Router Wi-Fi 6” jako obcy język, „A B C D” (alfabet), przewijany div z tabindex=0,
+  „Ta strona” (aria-current="page").
+  Link do bieżącej strony: „Menu oferty” (href="#"), „Pomoc i kontakt” (ten sam adres).
+  Sąsiednie linki (H2): „Router Wi-Fi 6” (obrazek + tekst), „Cennik” + „Pobierz cennik w PDF” (powiązana treść).
+  Menu z linkami o różnych nazwach do tego samego adresu NIE jest H2 (to self-link-menu).
+  Grupa B (sekcja 8 + sekcje 1/4): „kliknij zielony przycisk po prawej” (1.3.3; NIE: „poniżej”, „strzałkę «Dalej»”),
+  Nazwisko z gwiazdką z CSS bez required (błąd), Imię * bez required (ostrzeżenie), Telefon OK; hasło z onpaste (3.3.8),
+  CAPTCHA z obrazka; tylko-mysz: Kafelek (onclick), mapa (addEventListener), „Wybierz pakiet” (React), Rozwiń
+  (tabindex bez klawiatury), Tło okna (bez kursora → do sprawdzenia); NIE: karta z linkiem w środku.
+  Ruch: karuzela (transform) i ticker CSS bez pauzy, odliczanie (tekst); NIE: slider z „Zatrzymaj”, mały spinner.
+  Link „Przejdź do treści” → #brak-celu (nie działa), „Skip to main content” działa, logo z aria-label „Przejdź do
+  głównej treści” prowadzi na inną stronę (2.4.4 — przypadek spotkany na prawdziwej stronie). Klawisz „s” → fokus w wyszukiwarce (2.1.4).
+  Pasek czatu (position:fixed na dole) zasłania fokus przy przechodzeniu Tabem w dół strony (2.4.11).
+  Testy wizualne (sekcja 9): link z outline:none (brak fokusu) i ze słabą zmianą tła; ramka o stałej wysokości (1.4.12);
+  pole z obramowaniem #ddd (1.4.11); dymek tylko z CSS :hover (1.4.13); „Nielimitowany” i pasek 600 px przy 320 px (1.4.10).
+  Silniki zewnętrzne (2026-11-27): pole z samym placeholderem → WAVE label_missing + IBM, pusty <h2> → WAVE heading_empty
+  + IBM, <button role="button"> → IBM aria_role_redundant (reguły własne usunięte po teście zgodności).
+  Oczekiwane liczby: tests/expected.json; uruchomienie: tests/run_tests.sh
+-->
+<style>
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  #cmp { position:fixed; inset:auto 0 0 0; background:#fff; border-top:2px solid #000; padding:16px; z-index:10; }
+  .banner-title { font-size:56px; font-weight:800; }
+  .heading { font-size:20px; font-weight:900; }
+  .card { border:1px solid #ccc; padding:8px; margin:4px; }
+  .low { color:#aaa; }
+  .req::after { content: " *"; color: #c00; }
+  .chat { position:fixed; bottom:0; left:0; right:0; height:48px; background:#333; color:#fff; z-index:5; padding:12px; }
+  .nofocus:focus { outline: none; }
+  .faint:focus { outline: none; background: #f0f0f0; }
+  .tip { display: none; position: absolute; background: #333; color: #fff; padding: 4px 8px; }
+  .tipbtn:hover + .tip { display: block; }
+  @keyframes tick { from { transform: translateX(0); } to { transform: translateX(-40%); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<a href="#main">Skip to main content</a>
+<a href="#brak-celu">Przejdź do treści</a>
+<div id="cmp-host">
+  <div id="cmp" role="dialog" aria-modal="true" aria-labelledby="cmp-t">
+    <h3 id="cmp-t">Zaakceptuj ciasteczka</h3>
+    <p>Używamy plików cookie, aby zapamiętać Twoje preferencje. Wyrażasz zgodę na przetwarzanie danych.</p>
+    <a role="button" tabindex="0" style="display:none">Zobacz naszych partnerów</a>
+    <button id="cmp-settings">Ustawienia</button>
+    <button id="cmp-reject">Tylko niezbędne</button>
+    <button id="cmp-accept" onclick="document.getElementById('cmp-host').remove()">Akceptuję wszystkie</button>
+  </div>
+</div>
+
+<header>
+  <a href="/inna-strona.html" aria-label="Przejdź do głównej treści"><img src="/img/logo.png" alt="" width="40" height="20"></a>
+  <h2 style="display:none">DOŁĄCZ DO NAS</h2>
+  <h2 style="display:none">DOŁĄCZ DO NAS</h2>
+  <nav aria-label="Nawigacja główna"><ul><li><a href="/start">Strona główna</a></li></ul></nav>
+</header>
+
+<main id="main">
+  <h1>Wybierz ofertę dla siebie</h1>
+  <p class="banner-title">Nielimitowany Internet Domowy</p>
+  <div class="heading" style="display:none">Przepraszamy, ale dla wybranego wyszukania oferty nie znaleziono</div>
+  <div><a href="/oferta/internet?x=1"><p>Sprawdź</p></a></div>
+
+  <ul class="cards">
+    <li class="card"><h3>Światłowód 1 Gb/s</h3><p>Opis oferty.</p><a href="/oferta/swiatlowod">Sprawdź</a></li>
+    <li class="card"><h3>Internet 5G</h3><p>Opis oferty.</p><a href="/oferta/5g">Sprawdź</a></li>
+    <li class="card"><h3>Telewizja</h3><p>Opis.</p><a href="/oferta/tv" aria-label="Sprawdź ofertę telewizji">Sprawdź</a></li>
+  </ul>
+
+  <h2>Promocje</h2>
+  <p class="low">Tekst o zbyt niskim kontraście.</p>
+  <h4>Przeskoczony poziom</h4>
+  <h2></h2>
+
+  <promo-box>
+    <h3 slot="title">Nagłówek ze slotu</h3>
+  </promo-box>
+
+  <a href="https://example.org/regulamin" target="_blank">Regulamin</a>
+  <a href="https://example.org/cennik" target="_blank">Cennik (otwiera się w nowej karcie)</a>
+
+  <a href="/ukryty" style="position:absolute;left:-9999px">Ukryty link poza ekranem</a>
+  <div aria-hidden="true"><a href="/cisza">Link w aria-hidden</a></div>
+  <a href="/kontakt" aria-label="Napisz do nas">Kontakt</a>
+
+  <div class="acc"><button aria-expanded="false"><h3>Pytania o umowę</h3></button></div>
+  <ol><li>Jedyny element</li></ol>
+
+  <div role="button">Profil</div>
+  <span role="button" tabindex="-1" class="tooltipTrigger"><div role="button" tabindex="0" aria-label="Pomoc">?</div></span>
+
+  <form>
+    <input type="text" placeholder="Kod pocztowy" name="zip">
+    <label for="mail">E-mail</label> <input type="email" id="mail" name="email" required>
+    <label>Szukaj <input type="search" name="q" id="q-search"></label>
+    <label><input type="checkbox" name="zgoda"> Zgoda na newsletter</label>
+  </form>
+
+  <img src="/img/foto.jpg" alt="obrazek" width="120" height="80">
+  <a href="/promo"><img src="/img/p.png" alt="Promocja" width="40" height="40"> Promocja</a>
+  <section aria-labelledby="red-h">
+    <h2 id="red-h">Nadmiarowość</h2>
+    <button role="button" type="button">Wyślij formularz</button>
+    <a href="/kontakt-2" aria-label="Formularz kontaktowy">Formularz kontaktowy</a>
+    <a href="/tv-2" aria-label="Oferta telewizji: sprawdź szczegóły">Sprawdź szczegóły</a>
+    <button type="button">Przycisk menu</button>
+    <a href="https://www.speedtest.pl/" title="https://www.speedtest.pl/">Test prędkości</a>
+    <a href="/regulamin-2" title="Regulamin sklepu">Regulamin sklepu</a>
+    <img src="/img/dekor.png" alt="" title="Dekoracja" width="20" height="20">
+    <button type="button">Dostawa kurierem selected</button>
+    <a href="/zamow" role="button">Zamów internet</a>
+    <div aria-label="Sekcja ofert">Treść sekcji ofert</div>
+    <div class="card"><a href="/produkt/router"><img src="/img/router.png" alt="Router Wi-Fi 6" width="40" height="40"></a> <a href="/produkt/router">Router Wi-Fi 6</a></div>
+    <h3 tabindex="0">Godziny otwarcia</h3>
+    <div tabindex="0" style="height:40px;overflow:auto;border:1px solid #999"><p>Przewijany obszar z treścią.</p><p>Druga linia.</p><p>Trzecia linia.</p><p>Czwarta linia.</p></div>
+    <img src="/img/klient.png" alt="Zdjęcie: klient z routerem" width="40" height="40">
+    <figure><img src="/img/nowy.png" alt="Nowy router" width="40" height="40"><figcaption>Nowy router</figcaption></figure>
+    <a href="/wiecej-ofert">Więcej ofert →</a>
+    <h3>🔥 Hit tygodnia</h3>
+    <button type="button" aria-describedby="usun-opis">Usuń pozycję</button> <span id="usun-opis">Usuń pozycję</span>
+    <a href="/koszyk">basket, 0 item</a>
+    <a href="/kontakt-mail">Napisz e-mail</a>
+    <a href="/online">Kup online</a>
+    <p>Sieć Kometa-Net i Wi-Fi w domu</p>
+    <p>O F E R T A</p>
+    <p>A B C D</p>
+    <p>𝐏𝐫𝐨𝐦𝐨𝐜𝐣𝐚</p>
+    <img src="/img/logo.png" role="presentation" alt="Logo firmy" width="40" height="40">
+    <a href="#">Menu oferty</a>
+    <a href="/fixture.html">Pomoc i kontakt</a>
+    <a href="/fixture.html" aria-current="page">Ta strona</a>
+    <a href="/cennik-2">Cennik</a> <a href="/cennik-2">Pobierz cennik w PDF</a>
+  </section>
+  <section aria-labelledby="beh-h">
+    <h2 id="beh-h">Zachowanie</h2>
+    <p>Aby kontynuować, kliknij zielony przycisk po prawej stronie.</p>
+    <p>Wybierz jeden z linków poniżej.</p>
+    <p>Kliknij zieloną strzałkę „Dalej” w prawym dolnym rogu.</p>
+    <form>
+      <label for="imie">Imię *</label> <input id="imie" name="fname" autocomplete="given-name">
+      <label for="nazw" class="req">Nazwisko</label> <input id="nazw" name="lname" autocomplete="family-name">
+      <label for="tel2">Telefon <span aria-hidden="true">*</span></label> <input id="tel2" type="tel" required autocomplete="tel">
+      <label for="haslo">Hasło</label> <input id="haslo" type="password" onpaste="return false" autocomplete="current-password">
+      <label for="haslo2">Nowe hasło</label> <input id="haslo2" type="password" autocomplete="new-password">
+      <img src="/img/captcha.png" alt="Kod CAPTCHA" class="captcha" width="120" height="40">
+      <label for="cap">Przepisz kod z obrazka</label> <input id="cap">
+    </form>
+    <div class="tile" style="cursor:pointer" onclick="this.dataset.x='1'">Kafelek promocji</div>
+    <span id="jsclick" style="cursor:pointer">Zobacz mapę zasięgu</span>
+    <div id="nokey" tabindex="0" style="cursor:pointer">Rozwiń szczegóły</div>
+    <div id="reactish" style="cursor:pointer">Wybierz pakiet</div>
+    <div class="cardlink" style="cursor:pointer" onclick="void 0"><a href="/oferta-x">Oferta X</a></div>
+    <div class="modal-bg" onclick="void 0">Tło okna</div>
+    <div class="carousel" style="width:300px;height:60px;overflow:hidden;border:1px solid #ccc"><div class="track" style="display:flex;width:900px"><div style="width:300px">Slajd 1</div><div style="width:300px">Slajd 2</div><div style="width:300px">Slajd 3</div></div></div>
+    <div class="slider2" style="width:300px;height:80px;border:1px solid #ccc"><div class="slide">Slajd A</div><button type="button">Zatrzymaj</button></div>
+    <div class="countdown" style="width:240px;height:30px">Koniec promocji za 60 s</div>
+    <div class="ticker" style="width:600px;height:40px;overflow:hidden"><div style="width:900px;height:40px;animation:tick 6s linear infinite">Promocje tygodnia • Nowe telefony • Internet 5G • Telewizja</div></div>
+    <div style="width:20px;height:20px;border:3px solid #999;border-top-color:transparent;border-radius:50%;animation:spin 1s linear infinite"></div>
+  </section>
+  <section aria-labelledby="vis-h">
+    <h2 id="vis-h">Wygląd</h2>
+    <a href="/bez-fokusu" class="nofocus">Oferta bez obrysu fokusu</a>
+    <a href="/slaby-fokus" class="faint">Oferta ze słabym fokusem</a>
+    <div style="height:20px;overflow:hidden;width:420px;line-height:normal">Opis w ramce o stałej wysokości</div>
+    <label for="rabat">Kod rabatowy</label> <input id="rabat" style="border:1px solid #ddd;background:#fff">
+    <button type="button" class="tipbtn" aria-describedby="tip1">Informacja o dostawie</button><span id="tip1" role="tooltip" class="tip">Dostawa w 24 godziny</span>
+  </section>
+  <p>Treść strony jest po polsku i opisuje ofertę, która jest dostępna dla klientów. Nie ma tu nic, co byłoby po angielsku, a to zdanie jest tylko po to, żeby było więcej słów do wykrycia języka strony przez skaner. Oferta jest ważna do końca roku i można ją zamówić przez internet lub w salonie.</p>
+</main>
+<footer>
+  <nav aria-label="Stopka">
+    <ul><li><a href="/o-nas">O nas</a></li></ul>
+    <nav aria-label="Serwisy społecznościowe"><ul><li><a href="https://example.org/fb">Facebook</a></li></ul></nav>
+  </nav>
+</footer>
+<div class="chat">Czat z konsultantem</div>
+
+<script>
+  // grupa B: obsługa zdarzeń, ruch, skrót klawiszowy
+  document.getElementById("jsclick").addEventListener("click", () => {});
+  document.getElementById("nokey").addEventListener("click", () => {});
+  document.getElementById("reactish").__reactProps$fixture = { onClick() {}, children: "Wybierz pakiet" };
+  let slide = 0;
+  setInterval(() => { slide = (slide + 1) % 3; document.querySelector(".carousel .track").style.transform = `translateX(-${slide * 300}px)`; }, 1500);
+  setInterval(() => { const s = document.querySelector(".slider2 .slide"); s.classList.toggle("alt"); }, 1500);
+  let left = 60;
+  setInterval(() => { left--; document.querySelector(".countdown").textContent = `Koniec promocji za ${left} s`; }, 1000);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "s" && !e.ctrlKey && !e.altKey && !e.metaKey && document.activeElement === document.body) { e.preventDefault(); document.getElementById("q-search").focus(); }
+  });
+  customElements.define("promo-box", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML =
+        '<section><h2>Promocja w Shadow DOM</h2><slot name="title"></slot><a href="/promo/1">Więcej</a><h5>Głęboki</h5></section>';
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "name": "W3C WAI — BAD (strona celowo niedostępna)",
+    "url": "https://www.w3.org/WAI/demos/bad/before/home.html",
+    "description": "Demonstracja W3C „przed” — strona z wieloma typowymi barierami, dobra do sprawdzenia skanera"
+  },
+  {
+    "id": 2,
+    "name": "W3C WAI — BAD (po poprawkach)",
+    "url": "https://www.w3.org/WAI/demos/bad/after/home.html",
+    "description": "Ta sama strona po naprawie barier — do porównania wyników"
+  },
+  {
+    "id": 3,
+    "name": "W3C",
+    "url": "https://www.w3.org/",
+    "description": "Strona dopracowana pod kątem dostępności — kontrola fałszywych alarmów"
+  }
+]

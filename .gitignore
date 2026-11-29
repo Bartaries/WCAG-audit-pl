@@ -1,0 +1,18 @@
+# Zależności (npm install w katalogu engine)
+node_modules/
+
+# Wyniki audytów prawdziwych stron — tylko lokalnie
+Raports/
+*_czytnik.txt
+
+# Prywatna biblioteka stron (w repozytorium jest websites.example.json)
+websites.json
+
+# Wtyczka WAVE (WebAIM) — oprogramowanie zamknięte, nie wolno jej redystrybuować; każdy dodaje własną kopię
+engine/vendor/wave/
+
+# Pliki robocze, kopie zapasowe
+Claude-tmp/
+*.bak-*
+*.log
+.DS_Store

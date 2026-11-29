@@ -1,0 +1,21 @@
+{
+  "name": "wcag-auditor-engine",
+  "private": true,
+  "type": "module",
+  "description": "Silnik wcag_scan.sh: audyt WCAG 2.2 (axe-core + WAVE + IBM Equal Access + reguły własne), raport Markdown + HTML",
+  "scripts": {
+    "lint": "eslint .",
+    "test": "../tests/run_tests.sh"
+  },
+  "dependencies": {
+    "accessibility-checker-engine": "4.0.35",
+    "axe-core": "4.14.0",
+    "marked": "15.0.12",
+    "playwright-core": "1.65.1",
+    "pngjs": "7.0.0"
+  },
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "globals": "16.5.0"
+  }
+}
