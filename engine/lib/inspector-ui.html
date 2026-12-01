@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moduł dynamicznej oceny zgodności WCAG</title>
+<style>
+  :root {
+    --fg:#14161a; --fg2:#3f4450; --muted:#5b616d;
+    --bg-a:#e9edf3; --bg-b:#dfe6ef; --blob1:rgba(120,160,230,.35); --blob2:rgba(140,205,195,.30); --blob3:rgba(215,190,235,.28);
+    --glass:rgba(255,255,255,.58); --glass-strong:rgba(255,255,255,.78); --glass-line:rgba(255,255,255,.75); --edge:rgba(20,30,50,.08);
+    --hair:rgba(20,30,50,.08); --well:rgba(245,247,250,.72); --well-line:rgba(20,30,50,.06);
+    --accent:#2d5fd3; --accent-fg:#fff; --accent-soft:rgba(45,95,211,.10);
+    --bad:#b42318; --bad-soft:rgba(180,35,24,.09); --warn:#8a4b00; --warn-soft:rgba(200,120,0,.11);
+    --ok:#1b6b34; --ok-soft:rgba(27,107,52,.09); --info:#5235b0; --info-soft:rgba(82,53,176,.09);
+    --t-tag:#a3164a; --t-attr:#5235b0; --t-val:#1b6b34; --t-com:#68707c;
+    --shadow: 0 1px 1px rgba(16,24,40,.04), 0 8px 24px -8px rgba(16,24,40,.10);
+    --r-xl:22px; --r-lg:16px; --r-md:12px; --r-sm:9px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --fg:#eceef2; --fg2:#c4c8d0; --muted:#a0a6b1;
+    --bg-a:#0f1115; --bg-b:#14171d; --blob1:rgba(70,110,200,.22); --blob2:rgba(40,140,130,.16); --blob3:rgba(140,100,190,.16);
+    --glass:rgba(30,33,40,.55); --glass-strong:rgba(38,42,50,.78); --glass-line:rgba(255,255,255,.08); --edge:rgba(0,0,0,.35);
+    --hair:rgba(255,255,255,.07); --well:rgba(12,14,18,.55); --well-line:rgba(255,255,255,.05);
+    --accent:#8aa8ff; --accent-fg:#0c1124; --accent-soft:rgba(138,168,255,.14);
+    --bad:#ff9b92; --bad-soft:rgba(255,120,110,.12); --warn:#f5c27a; --warn-soft:rgba(245,180,90,.12);
+    --ok:#86dca0; --ok-soft:rgba(110,210,140,.11); --info:#c3b2ff; --info-soft:rgba(170,150,255,.12);
+    --t-tag:#f6a3c0; --t-attr:#c3b2ff; --t-val:#94e2a9; --t-com:#8d939e;
+    --shadow: 0 1px 1px rgba(0,0,0,.3), 0 10px 30px -10px rgba(0,0,0,.6);
+    color-scheme: dark; } }
+
+  * { box-sizing:border-box; }
+  html { background:var(--bg-a); }
+  body {
+    margin:0; min-height:100vh; color:var(--fg);
+    font:14px/1.55 Inter, "SF Pro Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing:antialiased; letter-spacing:-.005em;
+    background:
+      radial-gradient(60% 45% at 8% 0%, var(--blob1), transparent 70%),
+      radial-gradient(50% 40% at 100% 30%, var(--blob2), transparent 70%),
+      radial-gradient(55% 45% at 30% 100%, var(--blob3), transparent 70%),
+      linear-gradient(180deg, var(--bg-a), var(--bg-b));
+    background-attachment:fixed;
+  }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  svg.i { width:16px; height:16px; flex:none; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+
+  .glass {
+    background:var(--glass); border:1px solid var(--glass-line); border-radius:var(--r-xl);
+    -webkit-backdrop-filter:blur(22px) saturate(160%); backdrop-filter:blur(22px) saturate(160%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 0 0 1px var(--edge), var(--shadow);
+  }
+
+  /* ---------- nagłówek ---------- */
+  header { position:sticky; top:0; z-index:10; padding:14px 16px 0; }
+  .bar { padding:14px 16px 12px; border-radius:var(--r-xl); }
+  .title { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  h1 { font-size:15px; font-weight:650; margin:0; letter-spacing:-.01em; }
+  .level { font-size:12px; color:var(--muted); font-weight:500; }
+  .url { font-size:12px; color:var(--muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  .btn {
+    display:inline-flex; align-items:center; gap:7px; min-height:34px; padding:6px 14px; border-radius:999px;
+    border:1px solid var(--hair); background:var(--glass-strong); font-weight:550; font-size:13px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.4);
+    transition: background .15s, box-shadow .15s, transform .08s;
+  }
+  .btn:hover { background:var(--accent-soft); }
+  .btn:active { transform:scale(.98); }
+  .btn.primary { background:var(--accent); color:var(--accent-fg); border-color:transparent; box-shadow:0 4px 14px -6px var(--accent); }
+  .btn.primary:hover { filter:brightness(1.06); }
+  .btn.primary[aria-pressed="true"] { box-shadow:0 0 0 4px var(--accent-soft), 0 4px 14px -6px var(--accent); }
+  .btn.ghost { background:transparent; border-color:transparent; box-shadow:none; }
+  .btn.ghost:hover { background:var(--accent-soft); }
+  .btn.sm { min-height:28px; padding:3px 11px; font-size:12px; font-weight:500; }
+  .switch { display:inline-flex; align-items:center; gap:9px; cursor:pointer; user-select:none; min-height:34px; font-size:13px; color:var(--fg2); }
+  .switch input { appearance:none; width:32px; height:19px; border-radius:20px; background:rgba(120,128,140,.55); position:relative; margin:0; cursor:pointer; transition:background .18s; flex:none; }
+  .switch input::after { content:""; position:absolute; left:2px; top:2px; width:15px; height:15px; border-radius:50%; background:#fff; transition:left .18s; box-shadow:0 1px 3px rgba(0,0,0,.25); }
+  .switch input:checked { background:var(--accent); }
+  .switch input:checked::after { left:15px; }
+  #status { font-size:12px; color:var(--muted); margin-top:10px; min-height:18px; }
+
+  .seg { display:flex; gap:2px; padding:4px; margin:12px 0 0; border-radius:999px; background:var(--well); border:1px solid var(--well-line); overflow-x:auto; }
+  [role="tab"] { flex:1; border:0; background:transparent; padding:7px 10px; border-radius:999px; color:var(--muted); font-weight:550; font-size:13px; white-space:nowrap; transition:background .15s, color .15s; }
+  [role="tab"]:hover { color:var(--fg); }
+  [role="tab"][aria-selected="true"] { background:var(--glass-strong); color:var(--fg); box-shadow:0 1px 2px rgba(16,24,40,.08), 0 0 0 1px var(--hair); }
+  .n { font-variant-numeric:tabular-nums; font-size:11px; color:var(--muted); margin-left:5px; font-weight:500; }
+
+  /* ---------- treść ---------- */
+  main { padding:16px 16px 60px; display:grid; gap:14px; }
+  [role="tabpanel"] { display:grid; gap:14px; }
+  [role="tabpanel"][hidden] { display:none; }
+  .card { padding:18px 20px 20px; }
+  .card > .head, details.card > summary { display:flex; align-items:center; gap:10px; margin:0; font-size:13px; font-weight:650; color:var(--fg); }
+  .card > .head .i, details.card > summary .i { color:var(--muted); }
+  .card > .head + *, details.card[open] > summary + * { margin-top:14px; }
+  details.card { padding:14px 20px; }
+  details.card[open] { padding-bottom:20px; }
+  details.card > summary { cursor:pointer; list-style:none; min-height:28px; }
+  details.card > summary::-webkit-details-marker { display:none; }
+  details.card > summary::after { content:""; margin-left:auto; width:7px; height:7px; border-right:1.7px solid var(--muted); border-bottom:1.7px solid var(--muted); transform:rotate(-45deg); transition:transform .18s; }
+  details.card[open] > summary::after { transform:rotate(45deg); }
+  .hint { color:var(--muted); font-size:12.5px; margin:0; }
+  .stack { display:grid; gap:12px; }
+
+  .empty { text-align:center; padding:48px 24px; color:var(--muted); }
+  .empty .mark { width:44px; height:44px; margin:0 auto 14px; border-radius:14px; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); }
+  .empty .mark .i { width:22px; height:22px; }
+  .empty strong { display:block; color:var(--fg); font-size:15px; margin-bottom:4px; }
+
+  .speech { padding:16px 18px; border-radius:var(--r-lg); background:var(--well); border:1px solid var(--well-line); font-size:16px; font-weight:600; letter-spacing:-.01em; line-height:1.45; }
+  .speech .lbl { display:block; font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px; }
+  .speech.ignored { color:var(--bad); background:var(--bad-soft); border-color:transparent; }
+  .tags { display:flex; flex-wrap:wrap; gap:6px; }
+  .tag { display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:3px 10px; border-radius:999px; background:var(--well); border:1px solid var(--well-line); color:var(--fg2); }
+  .tag.ok::before, .tag.bad::before, .tag.warn::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+  .tag.ok, .tag.bad, .tag.warn { border-color:transparent; }
+  .tag.ok { color:var(--ok); background:var(--ok-soft); }
+  .tag.bad { color:var(--bad); background:var(--bad-soft); }
+  .tag.warn { color:var(--warn); background:var(--warn-soft); }
+
+  .issue { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; padding:12px 0; border-top:1px solid var(--hair); }
+  .issue:first-child { border-top:0; padding-top:0; }
+  .issue:last-child { padding-bottom:0; }
+  .sev { font-size:11px; font-weight:650; padding:3px 9px; border-radius:999px; white-space:nowrap; height:fit-content; margin-top:1px; }
+  .sev.error { background:var(--bad-soft); color:var(--bad); }
+  .sev.warning { background:var(--warn-soft); color:var(--warn); }
+  .sev.review { background:var(--info-soft); color:var(--info); }
+  .meta { color:var(--muted); font-size:12px; }
+  a { color:var(--accent); text-underline-offset:2px; }
+
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; }
+  .tile { padding:11px 13px; border-radius:var(--r-md); background:var(--well); border:1px solid var(--well-line); font-size:12px; color:var(--muted); }
+  .tile b { display:block; font-size:15px; font-weight:650; margin-top:2px; color:var(--fg); letter-spacing:-.01em; }
+  .tile small { display:block; margin-top:2px; }
+  .ok { color:var(--ok) !important; } .bad { color:var(--bad) !important; } .warn { color:var(--warn) !important; } .muted { color:var(--muted); }
+  .group { display:grid; gap:10px; padding-top:14px; border-top:1px solid var(--hair); }
+  .group:first-child { padding-top:0; border-top:0; }
+  .group-h { display:flex; align-items:center; gap:10px; justify-content:space-between; flex-wrap:wrap; }
+  .group-h h3 { margin:0; font-size:12.5px; font-weight:600; color:var(--fg2); }
+  .shot { display:block; max-width:100%; border-radius:var(--r-md); border:1px solid var(--hair); background:#fff; }
+
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { text-align:left; vertical-align:top; padding:7px 0; border-top:1px solid var(--hair); }
+  tr:first-child th, tr:first-child td { border-top:0; padding-top:0; }
+  th { width:40%; color:var(--muted); font-weight:500; padding-right:12px; }
+  code, pre { font-family:"JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-size:12px; }
+  td code { background:var(--well); padding:1px 6px; border-radius:6px; word-break:break-all; }
+  pre { margin:0; background:var(--well); border:1px solid var(--well-line); padding:12px 14px; border-radius:var(--r-md); overflow:auto; max-height:55vh; white-space:pre; line-height:1.6; }
+  .tk-tag { color:var(--t-tag); } .tk-attr { color:var(--t-attr); } .tk-val { color:var(--t-val); } .tk-com { color:var(--t-com); font-style:italic; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .sw { display:inline-block; width:14px; height:14px; border-radius:5px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.15); vertical-align:-2px; margin-right:7px; }
+  .fix { display:grid; gap:8px; padding-top:14px; border-top:1px solid var(--hair); }
+  .fix:first-child { padding-top:0; border-top:0; }
+  .fix-h { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+
+  .log { list-style:none; margin:0; padding:0; }
+  .log li { display:grid; grid-template-columns:28px 1fr auto; gap:10px; padding:11px 0; border-top:1px solid var(--hair); align-items:start; }
+  .log li:first-child { border-top:0; padding-top:0; }
+  .dot { width:28px; height:28px; border-radius:9px; display:grid; place-items:center; background:var(--well); color:var(--muted); }
+  .dot .i { width:14px; height:14px; }
+  .dot.live { background:var(--accent-soft); color:var(--accent); }
+  .dot.lost { background:var(--bad-soft); color:var(--bad); }
+  .dot.state, .dot.dialog { background:var(--info-soft); color:var(--info); }
+  .log .what { font-weight:600; word-break:break-word; }
+  .log .lost-t { color:var(--bad); }
+  .time { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+  .log code { word-break:break-all; }
+
+  fieldset { border:0; margin:0; padding:0; display:grid; gap:10px; }
+  legend { font-size:13px; font-weight:650; padding:0; margin-bottom:10px; }
+  .opts { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:6px; }
+  .choice { display:flex; align-items:center; gap:9px; padding:8px 12px; border-radius:var(--r-sm); cursor:pointer; min-height:36px; font-size:13px; background:var(--well); border:1px solid var(--well-line); transition:background .15s, border-color .15s; }
+  .choice:hover { border-color:var(--hair); }
+  .choice input { accent-color:var(--accent); margin:0; }
+  .choice:has(input:checked) { background:var(--accent-soft); border-color:transparent; color:var(--fg); font-weight:550; }
+  .switches { display:flex; flex-wrap:wrap; gap:4px 20px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></symbol>
+    <symbol id="i-voice" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.1"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24"><rect x="2.5" y="7.5" width="19" height="9" rx="2"/><path d="M6.5 7.5v3.5M10.5 7.5v2.5M14.5 7.5v3.5M18 7.5v2.5"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.5"/><path d="M14.5 6.5 17 4l3 3-2.5 2.5"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.4-1.3-1.6-1.3-2.8 0-1 .8-1.5 1.8-1.5H17a4 4 0 0 0 4-4C21 6.7 17 3 12 3z"/><circle cx="7.5" cy="11" r=".6"/><circle cx="10" cy="7.2" r=".6"/><circle cx="14.5" cy="7.2" r=".6"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12.2V4.5A1.5 1.5 0 0 1 4.5 3h7.7l8.8 8.8-9.2 9.2z"/><circle cx="8" cy="8" r="1.2"/></symbol>
+    <symbol id="i-pointer" viewBox="0 0 24 24"><path d="m5 3 14 7.5-6 1.5-1.5 6z"/></symbol>
+    <symbol id="i-tree" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="5" rx="1.2"/><rect x="2.5" y="16.5" width="6" height="5" rx="1.2"/><rect x="15.5" y="16.5" width="6" height="5" rx="1.2"/><path d="M12 7.5V12M5.5 16.5V12h13v4.5"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/></symbol>
+    <symbol id="i-switch" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+    <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h3.5"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  </defs>
+</svg>
+
+<header>
+  <div class="bar glass">
+    <div class="title"><h1>Moduł dynamicznej oceny zgodności WCAG</h1><span class="level" id="level"></span></div>
+    <div class="url" id="url"></div>
+    <div class="actions" role="toolbar" aria-label="Narzędzia">
+      <button type="button" class="btn primary" id="pick" aria-pressed="false" title="Albo Alt+Shift+X w oknie strony; Esc anuluje"><svg class="i" aria-hidden="true"><use href="#i-target"/></svg>Wybierz element</button>
+      <label class="switch"><input type="checkbox" id="follow" checked> Śledź fokus</label>
+      <button type="button" class="btn ghost" id="refresh"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Odśwież</button>
+    </div>
+    <div id="status" role="status" aria-live="polite">Wybierz element na stronie albo przejdź po niej klawiszem Tab.</div>
+    <div class="seg" role="tablist" aria-label="Widoki inspektora">
+      <button type="button" role="tab" id="t-el" aria-controls="p-el" aria-selected="true">Element</button>
+      <button type="button" role="tab" id="t-log" aria-controls="p-log" aria-selected="false" tabindex="-1">Dziennik<span class="n" id="logcount">0</span></button>
+      <button type="button" role="tab" id="t-sim" aria-controls="p-sim" aria-selected="false" tabindex="-1">Symulacje<span class="n" id="simcount" hidden>0</span></button>
+      <button type="button" role="tab" id="t-scan" aria-controls="p-scan" aria-selected="false" tabindex="-1">Skan<span class="n" id="scancount" hidden>0</span></button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section role="tabpanel" id="p-el" aria-labelledby="t-el">
+    <div class="glass empty"><div class="mark"><svg class="i" aria-hidden="true"><use href="#i-target"/></svg></div><strong>Nie wybrano elementu</strong>Kliknij „Wybierz element”, a potem element na stronie — albo przejdź po stronie klawiszem Tab.</div>
+  </section>
+
+  <section role="tabpanel" id="p-log" aria-labelledby="t-log" hidden>
+    <div class="glass card">
+      <div class="head"><svg class="i" aria-hidden="true"><use href="#i-voice"/></svg>Co usłyszy użytkownik<span style="margin-left:auto" class="row">
+        <label class="switch"><input type="checkbox" id="logpause"> Wstrzymaj</label>
+        <button type="button" class="btn sm" id="logclear">Wyczyść</button></span></div>
+      <div class="stack">
+        <p class="hint">Klikaj i wypełniaj stronę — na żywo pojawią się komunikaty regionów aria-live i alertów, otwarcia okien, zmiany stanów i każdy ruch fokusu z tym, co powie czytnik. „Fokus zgubiony” to częsty błąd po zamknięciu okna lub usunięciu elementu.</p>
+        <ul class="log" id="log" aria-label="Zdarzenia, najnowsze na górze"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="p-sim" aria-labelledby="t-sim" hidden>
+    <div class="glass card"><fieldset><legend>Widzenie</legend><div class="opts" id="vision"></div>
+      <p class="hint">Emulacja Chrome. Sprawdź, czy informacja nie ginie bez koloru (1.4.1).</p></fieldset></div>
+    <div class="glass card"><fieldset><legend>Ustawienia systemu</legend><div class="switches">
+      <label class="switch"><input type="checkbox" data-media="forcedColors" data-on="active" data-off="none"> Wysoki kontrast</label>
+      <label class="switch"><input type="checkbox" data-media="reducedMotion" data-on="reduce" data-off="no-preference"> Ograniczenie ruchu</label>
+      <label class="switch"><input type="checkbox" data-media="colorScheme" data-on="dark" data-off="light"> Tryb ciemny</label></div>
+      <p class="hint">Wysoki kontrast działa jak w Windows: ikony z tła CSS i obrysy z box-shadow znikają. Przy ograniczeniu ruchu animacje powinny ustać (2.3.3).</p></fieldset></div>
+    <div class="glass card"><fieldset><legend>Szerokość okna</legend><div class="opts" id="widths"></div>
+      <p class="hint">320 px ≈ powiększenie 400% (1.4.10), 640 px ≈ 200% (1.4.4). Treść nie powinna wymagać przewijania w poziomie.</p></fieldset></div>
+    <div class="glass card"><fieldset><legend>Tekst</legend><label class="switch"><input type="checkbox" id="spacing"> Odstępy tekstu z WCAG 1.4.12</label>
+      <p class="hint">Interlinia 1,5 · litery 0,12 em · słowa 0,16 em · akapity 2 em. Szukaj uciętego lub nachodzącego tekstu.</p></fieldset></div>
+    <div class="glass card"><fieldset><legend>Nakładki na stronie</legend><div class="switches">
+      <label class="switch"><input type="checkbox" data-ov="headings"> Nagłówki<span class="n" data-ovc="headings" hidden></span></label>
+      <label class="switch"><input type="checkbox" data-ov="landmarks"> Regiony<span class="n" data-ovc="landmarks" hidden></span></label>
+      <label class="switch"><input type="checkbox" data-ov="taborder"> Kolejność Tab<span class="n" data-ovc="taborder" hidden></span></label></div>
+      <p class="hint">Kolejność Tab jest wyliczona z kodu — dokładną daje przejście Tabem z włączonym „Śledź fokus”. Po zmianie układu strony włącz nakładkę ponownie.</p></fieldset></div>
+  </section>
+
+  <section role="tabpanel" id="p-scan" aria-labelledby="t-scan" hidden>
+    <div class="glass card"><div class="stack">
+      <div class="row"><button type="button" class="btn primary" id="scan"><svg class="i" aria-hidden="true"><use href="#i-scan"/></svg>Skanuj stronę</button><span class="meta">axe · WAVE · IBM — kilkanaście sekund</span></div>
+      <p class="hint">Wyniki trafiają też do zakładki „Element” — przy każdym zaznaczonym elemencie.</p>
+    </div></div>
+    <div class="glass card"><div class="head"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg>Testy całej strony</div>
+      <div class="stack">
+        <div class="row">
+          <button type="button" class="btn sm" id="pt-trap">Pułapki klawiatury</button>
+          <button type="button" class="btn sm" id="pt-audio">Dźwięk</button>
+          <button type="button" class="btn sm" id="pt-cons">Porównaj z podstronami</button>
+        </div>
+        <div id="pagetests" class="stack"><p class="hint">Pułapka: przejście Tabem i próba wyjścia (Esc, Shift+Tab) — 2.1.2. Dźwięk: czy coś gra samo ponad 3 s — 1.4.2. Podstrony: kolejność menu, nazwy linków i położenie pomocy na 3 podstronach — 3.2.3, 3.2.4, 3.2.6.</p></div>
+      </div>
+    </div>
+    <div id="scanlist" class="stack"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const ui = (cmd, arg) => (window.__ui ? window.__ui(cmd, arg) : null);
+let collapse = true, logN = 0;
+const SVGNS = "http://www.w3.org/2000/svg";
+
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : String(c));
+  return e;
+}
+function icon(name) {
+  const s = document.createElementNS(SVGNS, "svg"); s.setAttribute("class", "i"); s.setAttribute("aria-hidden", "true");
+  const u = document.createElementNS(SVGNS, "use"); u.setAttribute("href", "#i-" + name); s.append(u); return s;
+}
+const rows = (pairs) => h("table", {}, h("tbody", {}, pairs.filter(Boolean).map(([k, v]) => h("tr", {}, h("th", { scope: "row" }, k), h("td", {}, v)))));
+function card(ic, title, body, { open = true, collapsible = false } = {}) {
+  const content = h("div", { class: "stack" }, body);
+  return collapsible
+    ? h("details", { class: "glass card", open }, h("summary", {}, icon(ic), title), content)
+    : h("div", { class: "glass card" }, h("div", { class: "head" }, icon(ic), title), content);
+}
+const tag = (text, cls = "") => h("span", { class: `tag ${cls}` }, text);
+const yesNo = (v, good = true) => h("span", { class: v === good ? "ok" : "bad" }, v ? "tak" : "nie");
+const tile = (label, value, cls = "", small = null) => h("div", { class: "tile" }, label, h("b", { class: cls }, value), small ? h("small", {}, small) : null);
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = h("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+  $("status").textContent = `Skopiowano: ${what}`;
+}
+const copyBtn = (text, what, label) => h("button", { type: "button", class: "btn sm", onclick: () => copy(text, what) }, icon("copy"), label || "Kopiuj");
+
+// ---- formatowanie i kolorowanie kodu (zawsze jako tekst, nigdy jako HTML) ----
+const VOID = new Set(["area","base","br","col","embed","hr","img","input","link","meta","source","track","wbr","path","circle","rect","line","polygon","polyline","ellipse","use","stop"]);
+function pretty(html, fold) {
+  const out = []; let depth = 0, skip = 0;
+  const tokens = html.match(/<!--[\s\S]*?-->|<\/?[^>]+>|[^<]+/g) || [];
+  const ind = () => "  ".repeat(depth);
+  const shorten = (t) => fold ? t.replace(/\s(style|d|data-[\w-]+|srcset|points|transform|class)="([^"]{60,})"/g, (m, a, v) => ` ${a}="${v.slice(0, 40)}…"`) : t;
+  for (const t of tokens) {
+    if (skip) { if (/^<svg\b/i.test(t) && !/\/>$/.test(t)) skip++; else if (/^<\/svg>/i.test(t)) skip--; continue; }
+    if (t.startsWith("<!--")) { if (!fold) out.push(ind() + t.replace(/\s+/g, " ")); continue; }
+    if (t.startsWith("</")) { depth = Math.max(0, depth - 1); out.push(ind() + t); continue; }
+    if (t.startsWith("<")) {
+      const name = ((t.match(/^<([\w:-]+)/) || [])[1] || "").toLowerCase();
+      if (fold && name === "svg" && !/\/>$/.test(t)) { out.push(ind() + shorten(t) + "…</svg>"); skip = 1; continue; }
+      out.push(ind() + shorten(t));
+      if (!VOID.has(name) && !/\/>$/.test(t)) depth++;
+      continue;
+    }
+    const txt = t.replace(/\s+/g, " ").trim();
+    if (txt) out.push(ind() + (fold && txt.length > 300 ? txt.slice(0, 300) + "…" : txt));
+  }
+  const MAX = 4000;
+  return out.length > MAX ? [...out.slice(0, MAX), `… (pokazano ${MAX} z ${out.length} linii)`] : out;
+}
+function colorLine(line) {
+  const frag = document.createDocumentFragment();
+  const re = /(<!--.*?-->)|(<\/?[\w:-]+)|([\w:-]+)(=)("[^"]*")|(\/?>)/g;
+  let last = 0, m;
+  while ((m = re.exec(line))) {
+    if (m.index > last) frag.append(line.slice(last, m.index));
+    if (m[1]) frag.append(h("span", { class: "tk-com" }, m[1]));
+    else if (m[2]) frag.append(h("span", { class: "tk-tag" }, m[2]));
+    else if (m[3]) frag.append(h("span", { class: "tk-attr" }, m[3]), m[4], h("span", { class: "tk-val" }, m[5]));
+    else if (m[6]) frag.append(h("span", { class: "tk-tag" }, m[6]));
+    last = re.lastIndex;
+  }
+  if (last < line.length) frag.append(line.slice(last));
+  return frag;
+}
+function codeBlock(text, label, isHtml = true) {
+  const pre = h("pre", { tabindex: "0", "aria-label": label });
+  const fill = () => { pre.replaceChildren(); const lines = isHtml ? pretty(text, collapse) : text.split("\n"); for (const l of lines) pre.append(isHtml ? colorLine(l) : l, "\n"); };
+  fill();
+  return { pre, fill };
+}
+
+const KIND = { error: "Błąd", warning: "Ostrzeżenie", review: "Do weryfikacji" };
+function issueRow(i) {
+  return h("div", { class: "issue" }, h("span", { class: `sev ${i.kind}` }, KIND[i.kind] || i.kind),
+    h("div", {}, h("div", {}, h("strong", {}, i.title)),
+      h("div", { class: "meta" }, [i.engine, i.sc && i.sc.length ? "WCAG " + i.sc.join(", ") : null, i.where].filter(Boolean).join(" · ")),
+      i.note ? h("div", {}, i.note) : null,
+      i.url ? h("a", { href: i.url, target: "_blank", rel: "noopener" }, "Opis reguły") : null));
+}
+
+// ---- zakładka Element ----
+const ACT = { ok: ["działa z klawiatury", "ok"], "mouse-only": ["tylko myszą", "bad"], "hover-only": ["tylko po najechaniu", "bad"], nothing: ["brak efektu", "warn"], covered: ["zasłonięty — nie kliknięto", "warn"], unknown: ["nie sprawdzono", ""] };
+const effect = (r) => (r && r.what.length ? r.what.join("; ") : null);
+window.render = function (d) {
+  const p = $("p-el"); p.replaceChildren();
+  if (!d || !d.data) { p.append(h("div", { class: "glass empty" }, h("strong", {}, "Brak elementu"), d && d.message ? d.message : "Element zniknął ze strony — wybierz go ponownie.")); return; }
+  const x = d.data, s = d.speak || {};
+  $("status").textContent = `Wybrano (${d.kind}): <${x.tag}>${x.name ? " „" + x.name + "”" : ""}`;
+
+  const c = x.contrast, t = d.target, f = d.focus, a = d.activation;
+  const tags = [
+    tag(`<${x.tag}>`), tag(`rola: ${s.role || x.role || "brak"}`),
+    x.name ? tag("ma nazwę", "ok") : tag("brak nazwy", ["button", "link"].includes(x.role) ? "bad" : ""),
+    tag(x.tabbable ? "w kolejności Tab" : "poza kolejnością Tab"),
+    x.sr ? null : tag("ukryty przed czytnikiem", "warn"),
+    c ? tag(`kontrast ${c.ratio}:1`, c.pass ? "ok" : "bad") : null,
+    x.obscured ? tag(x.obscured.full ? "zasłonięty" : "częściowo zasłonięty", x.obscured.full ? "bad" : "warn") : null,
+    t ? tag(`cel ${t.w}×${t.h} px`, t.aa ? "ok" : "bad") : null,
+    f && !f.error ? tag(f.visible ? "fokus widoczny" : "fokus niewidoczny", f.visible ? "ok" : "bad") : null,
+    a && a.verdict ? tag(ACT[a.verdict][0], ACT[a.verdict][1]) : null,
+    x.inConsent ? tag("baner cookies", "warn") : null,
+  ];
+  p.append(card("voice", "Co powie czytnik ekranu", [
+    h("div", { class: `speech${s.ignored ? " ignored" : ""}` }, h("span", { class: "lbl" }, "Czytnik"), s.ignored ? `cisza — element ignorowany (${(s.reasons || []).join(", ") || "ukryty"})` : (s.text || "—")),
+    h("div", { class: "tags" }, tags)]));
+
+  const iss = [...(d.axe || []), ...(d.hits || [])];
+  p.append(card("alert", `Problemy · ${iss.length}`, iss.length ? h("div", {}, iss.map(issueRow))
+    : h("p", { class: "hint" }, d.scanned ? "Ani axe na żywo, ani skan strony nie zgłaszają problemów dla tego elementu." : "axe na żywo nie zgłasza problemów. Zakładka „Skan” dołączy wyniki WAVE i IBM.")));
+
+  // Testy i pomiary
+  const groups = [];
+  groups.push(h("div", { class: "group" },
+    h("div", { class: "group-h" }, h("h3", {}, "Aktywacja klawiaturą · 2.1.1"), h("button", { type: "button", class: "btn sm", onclick: () => ui("activation") }, a ? "Testuj ponownie" : "Testuj Enter i Spację")),
+    a ? (a.error ? h("p", { class: "warn" }, a.error) : h("div", { class: "tiles" },
+      tile("Enter", a.enter && a.enter.what.length ? "działa" : "nic", a.enter && a.enter.what.length ? "ok" : "bad", effect(a.enter)),
+      a.space ? tile("Spacja", a.space.what.length ? "działa" : "nic", a.space.what.length ? "ok" : "bad", effect(a.space)) : null,
+      a.click ? tile("Kliknięcie myszą", a.click.what.length ? "działa" : "nic", a.click.what.length ? "" : "warn", effect(a.click)) : null,
+      a.covered ? tile("Kliknięcie myszą", "pominięte", "warn", `element zasłania: ${a.covered}`) : null,
+      a.hover ? tile("Najechanie myszą", "pokazuje treść", "warn", a.hover.join("; ")) : null,
+      tile("Wynik", ACT[a.verdict][0], ACT[a.verdict][1], a.noisy ? "strona zmienia się sama — liczone tylko stany ARIA, okna i fokus" : null),
+      a.sr ? tile("Czytnik się dowie", a.sr.announced ? "tak" : "nie", a.sr.announced ? "ok" : "warn", a.sr.signals.length ? a.sr.signals.join("; ") : "brak stanu ARIA, komunikatu i ruchu fokusu (4.1.3)") : null,
+      a.sr && a.sr.mismatch ? tile("aria-expanded", "niespójny", "bad", a.sr.mismatch) : null))
+      : h("p", { class: "hint" }, "Ustawia fokus, naciska Enter (i Spację), sprawdza, czy coś się pojawiło — treść, aria-expanded, okno, fokus. Jeśli nie, porównuje z kliknięciem myszą."),
+  ));
+  const interactive = ["button", "link", "menuitem"].includes(x.role) || x.tabbable;
+  const dg = d.dialog, wg = d.widget, fm = d.form;
+  if (interactive) groups.push(h("div", { class: "group" },
+    h("div", { class: "group-h" }, h("h3", {}, "Okno dialogowe · 2.4.3 / 2.1.2"), h("button", { type: "button", class: "btn sm", onclick: () => ui("dialog") }, dg ? "Testuj ponownie" : "Otwórz i sprawdź")),
+    dg ? (dg.error ? h("p", { class: "warn" }, dg.error) : !dg.opened ? h("p", { class: "hint" }, dg.note || "Element nie otwiera okna dialogowego.") : h("div", { class: "tiles" },
+      tile("Fokus w oknie", dg.focusInside ? "tak" : "nie", dg.focusInside ? "ok" : "bad", dg.focusInside ? null : `fokus na: ${dg.focusAt || "?"}`),
+      tile("Tab zostaje w oknie", dg.escapes ? "nie" : dg.modal || dg.bgInert ? "tak" : "—", dg.escapes ? "bad" : dg.modal || dg.bgInert ? "ok" : "", dg.escapes ? `${dg.escapes.key} → ${dg.escapes.at}` : dg.modal || dg.bgInert ? null : "okno niemodalne"),
+      tile("Esc zamyka", dg.escCloses ? "tak" : "nie", dg.escCloses ? "ok" : "bad", dg.closedBy ? `zamknięto: ${dg.closedBy}` : null),
+      tile("Fokus wraca", dg.focusReturned ? "tak" : "nie", dg.focusReturned ? "ok" : "bad", dg.focusReturned ? null : dg.focusAfter || null),
+      tile("Tło wyłączone", dg.modal || dg.bgInert ? "tak" : "nie", dg.modal || dg.bgInert ? "ok" : "warn", dg.modal ? "aria-modal / showModal()" : dg.bgInert ? "inert / aria-hidden" : "brak aria-modal i inert"),
+      tile("Nazwa okna", dg.name || "brak", dg.name ? "" : "warn")))
+      : h("p", { class: "hint" }, "Otwiera okno z klawiatury i sprawdza: fokus wchodzi do okna, Tab nie ucieka na stronę, Esc zamyka, fokus wraca do tego przycisku."),
+  ));
+  if (d.ctx && d.ctx.widget) groups.push(h("div", { class: "group" },
+    h("div", { class: "group-h" }, h("h3", {}, `Klawiatura widżetu (${d.ctx.widget.role}) · 2.1.1`), h("button", { type: "button", class: "btn sm", onclick: () => ui("widget") }, wg ? "Testuj ponownie" : "Testuj strzałki")),
+    wg ? (wg.error ? h("p", { class: "warn" }, wg.error) : h("div", { class: "tiles" },
+      tile("Strzałki", wg.arrows ? "działają" : "nie działają", wg.arrows ? "ok" : "bad", (wg.tried || []).map((t) => `${t.key}: ${t.moved ? "tak" : "nie"}`).join(" · ")),
+      wg.role === "tablist" ? tile("Przystanki Tab", String(wg.tabStops), wg.multiStops ? "warn" : "ok", wg.multiStops ? "powinien być 1 (roving tabindex)" : null) : null))
+      : h("p", { class: "hint" }, "Rola ARIA obiecuje obsługę strzałkami (wzorce APG) — test sprawdza, czy strzałki przenoszą fokus lub zaznaczenie."),
+  ));
+  if (d.ctx && d.ctx.form) {
+    const FV = { ok: ["błędy opisane i ogłoszone", "ok"], native: ["walidacja przeglądarki", "ok"], "not-announced": ["błędy nieogłaszane", "warn"], "not-associated": ["komunikat niepowiązany", "warn"], "color-only": ["błąd tylko kolorem", "bad"], "server-only": ["tylko serwer — sprawdź ręcznie", "warn"], "no-reaction": ["brak reakcji", "warn"], gone: ["formularz zniknął", "warn"] };
+    groups.push(h("div", { class: "group" },
+      h("div", { class: "group-h" }, h("h3", {}, "Błędy formularza · 3.3.1 / 4.1.3"), h("button", { type: "button", class: "btn sm", onclick: () => ui("form") }, fm ? "Testuj ponownie" : "Wyślij z błędami")),
+      fm ? (fm.error || fm.skipped ? h("p", { class: "warn" }, fm.error || fm.skipped) : [h("div", { class: "tiles" },
+        tile("Wynik", (FV[fm.verdict] || [fm.verdict])[0], (FV[fm.verdict] || ["", ""])[1]),
+        tile("Komunikaty", String((fm.errLines || []).length), "", (fm.errLines || []).slice(0, 2).join(" · ") || null),
+        tile("aria-invalid / powiązane", `${fm.ariaInvalid || 0} / ${fm.linked || 0}`),
+        tile("Ogłoszone", fm.announced ? "tak" : "nie", fm.announced ? "ok" : "warn", fm.live && fm.live.length ? `„${fm.live[0]}”` : fm.focusField ? "fokus na błędzie" : null)),
+        h("p", { class: "meta" }, fm.blocked && fm.blocked.length ? `Zablokowano wysłanie: ${fm.blocked.join(", ")}` : "Nic nie próbowało wyjść do sieci.")])
+        : h("p", { class: "hint" }, "Wysyła formularz z pustymi i błędnymi polami przy zablokowanej sieci (nic nie wychodzi ze strony), potem przywraca wartości pól."),
+    ));
+  }
+  groups.push(h("div", { class: "group" },
+    h("div", { class: "group-h" }, h("h3", {}, "Wskaźnik fokusu · 2.4.7 / 2.4.13"), h("button", { type: "button", class: "btn sm", onclick: () => ui("measureFocus") }, f ? "Zmierz ponownie" : "Zmierz")),
+    f ? (f.error ? h("p", { class: "warn" }, f.error) : [h("div", { class: "tiles" },
+      tile("Widoczność (AA)", f.visible ? "widoczny" : "brak zmiany", f.visible ? "ok" : "bad"),
+      tile("Wygląd (AAA)", f.aaa ? "spełnia" : "za mało", f.aaa ? "ok" : "warn"),
+      tile("Zmiana ≥ 3:1", `${f.strong3} / ${f.required} px`)),
+      f.image ? h("img", { class: "shot", src: "data:image/png;base64," + f.image, alt: "Element z fokusem (po lewej) i bez fokusu (po prawej)" }) : null,
+      h("p", { class: "meta" }, "Lewa: z fokusem · prawa: bez fokusu")])
+      : h("p", { class: "hint" }, "Zrzut z wymuszonym :focus-visible i bez — porównanie pikseli i kontrast zmiany."),
+  ));
+  groups.push(h("div", { class: "group" },
+    h("div", { class: "group-h" }, h("h3", {}, "Rozmiar celu · 2.5.8"), h("button", { type: "button", class: "btn sm", onclick: () => ui("measureTarget") }, t ? "Zmierz ponownie" : "Zmierz")),
+    t ? h("div", { class: "tiles" },
+      tile("AA (24 px)", t.aa ? (t.small ? (t.inline ? "OK — w tekście" : "OK — odstęp") : "OK") : "za mały", t.aa ? "ok" : "bad", `${t.w}×${t.h} px`),
+      tile("AAA (44 px)", t.aaa ? "spełnia" : "nie", t.aaa ? "ok" : "warn"),
+      tile("Najbliższy cel", t.nearest ? `${t.nearest.dist} px` : "—", "", t.nearest ? t.nearest.label : null))
+      : h("p", { class: "hint" }, "24 px albo odstęp od sąsiednich celów; 44 px dla AAA."),
+  ));
+  p.append(card("ruler", "Testy i pomiary", groups));
+
+  if (d.fixes && d.fixes.length) {
+    p.append(card("wrench", `Proponowana poprawka · ${d.fixes.length}`, d.fixes.map((fx) => {
+      const cb = codeBlock(fx.code, "Proponowany kod", /^\s*</.test(fx.code));
+      return h("div", { class: "fix" },
+        h("div", { class: "fix-h" }, h("div", {}, h("strong", {}, fx.title), fx.sc && fx.sc.length ? h("div", { class: "meta" }, "WCAG " + fx.sc.join(", ")) : null), copyBtn(fx.code, "poprawka")),
+        cb.pre, fx.note ? h("p", { class: "hint" }, fx.note) : null);
+    })));
+  }
+
+  const cb = codeBlock(x.outerHTML, "Kod HTML elementu");
+  const fold = h("button", { type: "button", class: "btn sm", "aria-pressed": String(!collapse) }, "Pełny kod");
+  fold.addEventListener("click", () => { collapse = !collapse; fold.setAttribute("aria-pressed", String(!collapse)); cb.fill(); });
+  p.append(card("code", `Kod — stan aktualny · ${x.outerLen.toLocaleString("pl-PL")} znaków`, [
+    h("div", { class: "row" }, copyBtn(x.outerHTML, "kod", "Kod"), copyBtn(x.selector, "selektor", "Selektor"), copyBtn(x.xpath, "XPath", "XPath"), h("span", { style: "flex:1" }), fold),
+    x.outerLen > x.outerHTML.length ? h("p", { class: "warn" }, "Kod bardzo długi — pokazano początek.") : null,
+    cb.pre,
+    rows([["Selektor CSS", h("code", {}, x.selector)], ["XPath", h("code", {}, x.xpath)],
+      x.shadow && x.shadow.length ? ["Shadow DOM", x.shadow.join(" › ")] : null, x.text ? ["Tekst widoczny", x.text] : null]),
+  ]));
+
+  const ob = x.obscured;
+  p.append(card("key", "Klawiatura i widoczność", rows([
+    ["W kolejności Tab", yesNo(x.tabbable)], ["tabIndex", String(x.tabIndex)], ["Ma teraz fokus", x.focused ? "tak" : "nie"],
+    ["Widoczny dla czytnika", yesNo(x.sr)], ["Widoczny na ekranie", yesNo(x.screen)],
+    ["Zasłonięty", ob ? h("span", { class: ob.full ? "bad" : "warn" }, `${ob.full ? "całkowicie" : "częściowo"} (${ob.covered}/${ob.total} pkt) przez ${ob.by ? ob.by.desc : "?"}`) : h("span", { class: "ok" }, "nie")],
+    ["Położenie", `x ${x.rect.x}, y ${x.rect.y} · ${x.rect.w}×${x.rect.h} px`], x.lang ? ["Język (lang)", x.lang] : null,
+  ]), { collapsible: true, open: false }));
+  p.append(card("palette", "Kolory i kontrast", c ? rows([
+    ["Tekst", h("span", {}, h("span", { class: "sw", style: `background:${c.fg}` }), c.fg)],
+    ["Tło", h("span", {}, h("span", { class: "sw", style: `background:${c.bg}` }), c.bg)],
+    ["Kontrast", h("span", { class: c.pass ? "ok" : "bad" }, `${c.ratio}:1 — wymagane ${c.need}:1${c.large ? " (duży tekst)" : ""}`)],
+  ]) : h("p", { class: "hint" }, "Nie da się policzyć (brak tekstu albo tło z obrazu lub gradientu)."), { collapsible: true, open: !!(c && !c.pass) }));
+  const refs = (x.idrefs || []).map((r) => h("li", {}, h("code", {}, r.attr), " → ", r.refs.map((q, i) => h("span", {}, i ? ", " : "", h("code", {}, "#" + q.id), " ",
+    q.exists ? h("span", {}, "„" + (q.text || "") + "”", q.hidden ? h("span", { class: "meta" }, " (ukryty)") : null) : h("span", { class: "bad" }, "nie istnieje")))));
+  p.append(card("tag", `Atrybuty · ${x.attrs.length}`, [
+    x.attrs.length ? rows(x.attrs.map(([k, v]) => [h("code", {}, k), v || "—"])) : h("p", { class: "hint" }, "brak"),
+    refs.length ? h("div", {}, h("p", { class: "meta" }, "Odwołania do innych elementów"), h("ul", {}, refs)) : null,
+  ], { collapsible: true, open: x.attrs.some(([k]) => k.startsWith("aria-") || k === "role") || refs.length > 0 }));
+  const hd = x.handlers || {}, ls = d.listeners || [];
+  p.append(card("pointer", "Obsługa zdarzeń", rows([
+    ["Listenery (addEventListener)", ls.length ? ls.join(", ") : "brak"],
+    [`Framework${hd.fw ? " (" + hd.fw + ")" : ""}`, [...(hd.pointer || []), ...(hd.key || [])].join(", ") || "brak"],
+  ]), { collapsible: true, open: false }));
+  p.append(card("layers", "Style wyliczone", rows(x.styles.map(([k, v]) => [h("code", {}, k), v])), { collapsible: true, open: false }));
+  const nav = (n) => h("button", { type: "button", class: "btn sm", onclick: () => ui("select", n.ref), title: n.role ? "rola: " + n.role : "" }, n.label);
+  p.append(card("tree", "Drzewo", [
+    h("p", { class: "meta" }, "Przodkowie, od korzenia"), h("div", { class: "row" }, x.ancestors.map(nav)),
+    h("p", { class: "meta" }, `Dzieci · ${x.childCount}`), x.children.length ? h("div", { class: "row" }, x.children.map(nav)) : h("p", { class: "hint" }, "brak"),
+  ], { collapsible: true, open: false }));
+};
+
+// ---- dziennik ----
+const LOGI = { audio: ["voice", "lost"], live: ["voice", "live"], focus: ["focus", ""], "focus-lost": ["alert", "lost"], state: ["switch", "state"], dialog: ["window", "dialog"] };
+window.logEvent = function (e) {
+  if ($("logpause").checked) return;
+  const tm = new Date(e.t || Date.now()).toLocaleTimeString("pl-PL");
+  let what, detail;
+  if (e.type === "live") { what = `Komunikat ${e.politeness === "assertive" ? "pilny" : "uprzejmy"}: „${e.text}”`; detail = (e.hidden ? "Region jest ukryty — czytnik może go nie ogłosić · " : "") + e.label; }
+  else if (e.type === "focus") { what = e.speak || e.label; detail = e.speak ? e.label : ""; }
+  else if (e.type === "focus-lost") { what = `Fokus zgubiony — ${e.text}`; detail = `poprzednio: ${e.label}`; }
+  else if (e.type === "state") { what = `${e.attr}: ${e.from ?? "∅"} → ${e.to ?? "∅"}`; detail = e.label; }
+  else { what = e.text; detail = e.label; } // dialog, audio
+  const [ic, cls] = LOGI[e.type] || ["focus", ""];
+  const li = h("li", {},
+    h("span", { class: `dot ${cls}` }, icon(ic)),
+    h("div", {}, h("div", { class: `what${e.type === "focus-lost" ? " lost-t" : ""}` }, what), detail ? h("div", { class: "meta" }, detail) : null, h("div", { class: "time" }, tm)),
+    e.ref ? h("button", { type: "button", class: "btn sm", onclick: () => ui("select", e.ref) }, "Pokaż") : h("span"));
+  const list = $("log"); list.prepend(li);
+  while (list.children.length > 300) list.lastChild.remove();
+  logN++; $("logcount").textContent = String(logN);
+};
+$("logclear").addEventListener("click", () => { $("log").replaceChildren(); logN = 0; $("logcount").textContent = "0"; });
+
+// ---- symulacje ----
+const VISION = [["none", "Normalne"], ["protanopia", "Protanopia"], ["deuteranopia", "Deuteranopia"], ["tritanopia", "Tritanopia"],
+  ["achromatopsia", "Bez kolorów"], ["blurredVision", "Nieostre widzenie"], ["reducedContrast", "Obniżony kontrast"]];
+const WIDTHS = [[0, "Bez zmian"], [640, "640 px · 200%"], [320, "320 px · 400%"]];
+const simActive = new Set();
+const markSim = (key, on) => { if (on) simActive.add(key); else simActive.delete(key); $("simcount").hidden = !simActive.size; $("simcount").textContent = String(simActive.size); };
+for (const [v, label] of VISION) $("vision").append(h("label", { class: "choice" }, h("input", { type: "radio", name: "vision", value: v, checked: v === "none", onchange: () => { ui("vision", v); markSim("vision", v !== "none"); } }), label));
+for (const [v, label] of WIDTHS) $("widths").append(h("label", { class: "choice" }, h("input", { type: "radio", name: "width", value: String(v), checked: v === 0, onchange: () => { ui("width", v); markSim("width", v !== 0); } }), label));
+document.querySelectorAll("[data-media]").forEach((i) => i.addEventListener("change", () => { ui("media", { [i.dataset.media]: i.checked ? i.dataset.on : i.dataset.off }); markSim(i.dataset.media, i.checked); }));
+$("spacing").addEventListener("change", (e) => { ui("spacing", e.target.checked); markSim("spacing", e.target.checked); });
+document.querySelectorAll("[data-ov]").forEach((i) => i.addEventListener("change", async () => {
+  const n = await ui("overlay", { kind: i.dataset.ov, on: i.checked });
+  const c = document.querySelector(`[data-ovc="${i.dataset.ov}"]`);
+  c.hidden = !i.checked; c.textContent = String(n || 0); markSim("ov-" + i.dataset.ov, i.checked);
+}));
+
+// ---- skan ----
+window.renderScan = function (groups) {
+  const n = groups.reduce((a, g) => a + g.items.length, 0);
+  $("scancount").hidden = false; $("scancount").textContent = String(groups.length);
+  const list = $("scanlist"); list.replaceChildren();
+  for (const g of groups) {
+    list.append(h("details", { class: "glass card" },
+      h("summary", {}, h("span", { class: `sev ${g.kind}` }, KIND[g.kind] || g.kind), h("span", {}, g.title, h("span", { class: "meta" }, ` · ${g.engine} · ${g.items.length}`))),
+      h("div", { class: "stack" }, g.sc && g.sc.length ? h("p", { class: "meta" }, "WCAG " + g.sc.join(", ")) : null,
+        h("ul", { class: "log" }, g.items.map((it) => h("li", {}, h("span", { class: "dot" }, icon("code")),
+          h("div", {}, h("code", {}, (it.snippet || it.selector || "").slice(0, 180)), it.note ? h("div", { class: "meta" }, it.note) : null),
+          it.ref ? h("button", { type: "button", class: "btn sm", onclick: () => ui("select", it.ref) }, "Pokaż") : h("span")))))));
+  }
+  $("status").textContent = `Skan strony: ${groups.length} reguł, ${n} wystąpień. „Pokaż” przenosi do elementu.`;
+};
+window.renderPageTests = function (t) {
+  const box = $("pagetests"); box.replaceChildren();
+  const tiles = [];
+  if (t.trap) tiles.push(tile("Pułapka klawiatury · 2.1.2", t.trap.trap ? "jest — nie da się wyjść" : t.trap.how ? "pętla, wyjście możliwe" : "brak", t.trap.trap ? "bad" : t.trap.how ? "warn" : "ok",
+    t.trap.trap || t.trap.how ? `${t.trap.frame ? "ramka (iframe)" : (t.trap.at ? t.trap.at.snippet : "")}${t.trap.how ? " · wyjście: " + t.trap.how : ""}` : `${t.trap.steps} kroków Tab · ${t.trap.result || ""}`));
+  if (t.audio) tiles.push(tile("Dźwięk · 1.4.2", t.audio.length ? `${t.audio.length} gra samo` : "nic nie gra", t.audio.length ? (t.audio.some((a) => !a.control) ? "bad" : "warn") : "ok",
+    t.audio.map((a) => `${a.kind}${a.src ? " " + a.src : ""} — ${a.control || "brak sposobu zatrzymania"}`).join(" · ") || null));
+  if (t.consistency) {
+    const c = t.consistency;
+    const n = c.none ? null : c.order.length + c.names.length + c.help.filter((x) => x.other).length;
+    tiles.push(tile("Spójność · 3.2.3 / 3.2.4 / 3.2.6", c.none ? "nie sprawdzono" : n ? `${n} niespójności` : "spójne", c.none ? "warn" : n ? "bad" : "ok", c.none || `porównano: ${c.pages.join(", ")}`));
+  }
+  box.append(h("div", { class: "tiles" }, tiles));
+  const c = t.consistency;
+  if (c && !c.none && (c.order.length || c.names.length || c.help.some((x) => x.other))) {
+    box.append(h("ul", { class: "log" },
+      c.order.map((o) => h("li", {}, h("span", { class: "dot state" }, icon("switch")), h("div", {}, h("div", { class: "what" }, `Inna kolejność: ${o.region} na ${o.page}`), h("div", { class: "meta" }, `${o.main.join(" → ")}  vs  ${o.other.join(" → ")}`)), h("span"))),
+      c.names.map((o) => h("li", {}, h("span", { class: "dot" }, icon("tag")), h("div", {}, h("div", { class: "what" }, `${o.path}: „${o.main}” vs „${o.other}”`), h("div", { class: "meta" }, `na ${o.page}`)), h("span"))),
+      c.help.filter((x) => x.other).map((o) => h("li", {}, h("span", { class: "dot lost" }, icon("alert")), h("div", {}, h("div", { class: "what" }, `Pomoc w innym miejscu na ${o.page}`), h("div", { class: "meta" }, `${o.main.region} vs ${o.other.region}`)), h("span")))));
+  }
+  $("status").textContent = "Testy całej strony zakończone.";
+};
+$("pt-trap").addEventListener("click", () => ui("trap"));
+$("pt-audio").addEventListener("click", () => ui("audio"));
+$("pt-cons").addEventListener("click", () => ui("consistency"));
+$("scan").addEventListener("click", () => { $("status").textContent = "Skanowanie strony… (kilkanaście sekund)"; ui("scan"); });
+
+// ---- zakładki (strzałki ←/→, Home/End) ----
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+function showTab(id, focus = true) {
+  for (const t of tabs) {
+    const on = t.id === id;
+    t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute("aria-controls")).hidden = !on;
+    if (on && focus) t.focus();
+  }
+}
+tabs.forEach((t, i) => {
+  t.addEventListener("click", () => showTab(t.id));
+  t.addEventListener("keydown", (e) => {
+    const k = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (k === undefined) return;
+    e.preventDefault(); showTab(tabs[(k + tabs.length) % tabs.length].id);
+  });
+});
+
+window.setPickMode = (on) => { $("pick").setAttribute("aria-pressed", String(!!on)); if (on) $("status").textContent = "Tryb wyboru: kliknij element w oknie strony (Esc — anuluj)."; };
+window.setStatus = (t) => { $("status").textContent = t; };
+window.setLevel = (t) => { $("level").textContent = t.replace(/^·\s*/, ""); };
+window.setUrl = (t) => { $("url").textContent = t; $("url").title = t; };
+window.pageChanged = (url) => {
+  window.setUrl(url);
+  $("p-el").replaceChildren(h("div", { class: "glass empty" }, h("strong", {}, "Załadowano stronę"), url));
+  $("scanlist").replaceChildren(); $("scancount").hidden = true;
+  $("pagetests").replaceChildren(h("p", { class: "hint" }, "Uruchom testy dla nowej strony."));
+  $("spacing").checked = false; markSim("spacing", false);
+  document.querySelectorAll("[data-ov]").forEach((i) => { i.checked = false; markSim("ov-" + i.dataset.ov, false); document.querySelector(`[data-ovc="${i.dataset.ov}"]`).hidden = true; });
+};
+window.showTab = showTab;
+$("pick").addEventListener("click", () => ui("pick", $("pick").getAttribute("aria-pressed") !== "true"));
+$("follow").addEventListener("change", (e) => ui("follow", e.target.checked));
+$("refresh").addEventListener("click", () => ui("refresh"));
+</script>
+</body>
+</html>

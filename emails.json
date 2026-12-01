@@ -1,0 +1,15 @@
+{
+  "_opis": "Adresaci raportów i serwer poczty. Ten plik w repozytorium zawiera PRZYKŁAD. Po wpisaniu prawdziwych danych uruchom raz: git update-index --skip-worktree emails.json (zob. README) — wtedy Twoje adresy zostaną tylko lokalnie. Hasła tu nie wpisuj: skrypt pyta o nie przy wysyłce albo bierze je ze zmiennej WCAG_SMTP_PASSWORD.",
+  "recipients": [
+    { "name": "Jan Kowalski", "email": "jan.kowalski@example.com" },
+    { "name": "Zespół dostępności", "email": "dostepnosc@example.com" }
+  ],
+  "smtp": {
+    "host": "smtp.gmail.com",
+    "port": 587,
+    "security": "starttls",
+    "user": "twoj.adres@example.com",
+    "from": "twoj.adres@example.com",
+    "from_name": "Skaner WCAG"
+  }
+}

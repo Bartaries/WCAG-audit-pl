@@ -57,7 +57,19 @@ export function srFindings(s, axeMain) {
     });
   }
 
-  if (s.trap) {
+  if (s.trap && s.trap.escape && !s.trap.escape.escaped) {
+    F.push({
+      id: "keyboard-trap", source: "own", kind: "error", severity: "critical",
+      title: s.trap.frame ? "Pułapka klawiatury — fokus utknął w ramce (iframe)" : "Pułapka klawiatury — z fragmentu strony nie da się wyjść",
+      sc: ["2.1.2"],
+      what: s.trap.frame
+        ? "Fokus wszedł do osadzonej ramki i po kolejnych naciśnięciach Tab, Esc + Tab oraz Shift+Tab nie wrócił na stronę."
+        : `Tab krąży w kółko między ${s.trap.cycle || "kilkoma"} elementami. Skaner spróbował wyjść: kolejne naciśnięcia Tab, Esc + Tab, Shift+Tab — żaden sposób nie przeniósł fokusu poza ten fragment.`,
+      why: "Osoba korzystająca tylko z klawiatury (albo czytnika ekranu) zostaje uwięziona — nie dotrze do reszty strony i nie może z niej normalnie korzystać.",
+      fix: "Nie przechwytuj klawisza Tab bez wyjścia. Okno modalne może zatrzymywać fokus, ale musi się zamykać klawiszem Esc (i przyciskiem „Zamknij”), a po zamknięciu fokus ma wrócić na stronę.",
+      occurrences: [{ ...s.trap.info, note: "element w pętli fokusu" }],
+    });
+  } else if (s.trap) {
     F.push({
       id: "sr-focus-loop", source: "own", kind: "warning", severity: "serious", wave: "Alert", waveName: "—",
       title: "Możliwa pułapka fokusu — Tab wraca do wcześniejszego elementu",
@@ -65,7 +77,7 @@ export function srFindings(s, axeMain) {
       what: `Po ${s.trap.at - 1} naciśnięciach Tab fokus wrócił do elementu nr ${s.trap.back ?? "?"}, zanim przeszedł przez całą stronę. Może to być pułapka fokusu (np. otwarte okno, które zatrzymuje fokus — wtedy w porządku, jeśli Esc je zamyka) albo elementy przestawiane skryptem.`,
       why: "Jeśli z fragmentu strony nie da się wyjść klawiaturą, osoba bez myszy nie może korzystać z reszty strony.",
       fix: "Sprawdź ręcznie: czy da się opuścić ten fragment klawiszem Tab, Shift+Tab lub Esc. Jeśli to modal — upewnij się, że Esc go zamyka i fokus wraca do elementu, który go otworzył.",
-      occurrences: [{ ...s.trap.info, note: "element, do którego wrócił fokus" }],
+      occurrences: [{ ...s.trap.info, note: "element, do którego wrócił fokus" + (s.trap.escape && s.trap.escape.how ? ` — wyjście: ${s.trap.escape.how}` : "") }],
     });
   }
 

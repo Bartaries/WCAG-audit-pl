@@ -7,7 +7,7 @@ export default [
     rules: { "no-undef": "error", "no-unused-vars": ["warn", { args: "none", caughtErrors: "none" }] },
   },
   // kod wykonywany w badanej stronie
-  { files: ["lib/page-lib.js"], languageOptions: { globals: { ...globals.browser } } },
+  { files: ["lib/page-lib.js", "lib/inspector-page.js"], languageOptions: { globals: { ...globals.browser } } },
   // funkcje przekazywane do page.evaluate korzystają z obiektów przeglądarki
   { files: ["**/*.mjs"], languageOptions: { globals: { window: "readonly", document: "readonly", Node: "readonly", navigator: "readonly", location: "readonly", getComputedStyle: "readonly", performance: "readonly", XPathResult: "readonly" } } },
 ];

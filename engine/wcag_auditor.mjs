@@ -49,9 +49,14 @@ import { runIbm } from "./lib/engines/ibm.mjs";
 import { createMerger } from "./lib/merge.mjs";
 import { ownFindings, headingAnalysis, langFinding } from "./lib/rules/own.mjs";
 import { qualityWcagFindings, qualityFindings, landmarkQuality } from "./lib/rules/quality.mjs";
-import { behaviorStaticFindings, behaviorPreFindings, behaviorPostFindings } from "./lib/rules/behavior.mjs";
+import { behaviorStaticFindings, behaviorPreFindings, behaviorPostFindings, activationFindings, activationSrFindings, dialogFindings, widgetFindings, audioFindings, formFindings, consistencyFindings } from "./lib/rules/behavior.mjs";
+import { testDialog } from "./lib/dialogs.mjs";
+import { testWidgetKeys } from "./lib/widgets.mjs";
+import { testFormErrors } from "./lib/forms.mjs";
+import { collectSubpages, compareConsistency } from "./lib/consistency.mjs";
 import { srFindings } from "./lib/rules/sr.mjs";
 import { srSimulation } from "./lib/sr-simulation.mjs";
+import { testActivation } from "./lib/activation.mjs";
 import { reflowTests, textSpacingTest, hoverTests, visualFindings } from "./lib/visual.mjs";
 import { takeShots } from "./lib/shots.mjs";
 import { skipLinkTests, shortcutTests } from "./lib/interactive.mjs";
@@ -71,7 +76,7 @@ try {
 // ---------------------------------------------------------------------------
 // Argumenty
 // ---------------------------------------------------------------------------
-const opts = { url: "", level: "AA", headed: false, out: "", timeout: 45000, dismissConsent: true, wait: true, sr: true, shots: true, html: true, visual: true };
+const opts = { url: "", level: "AA", headed: false, out: "", timeout: 45000, dismissConsent: true, wait: true, sr: true, shots: true, html: true, visual: true, consistency: false, forms: true };
 {
   const a = process.argv.slice(2);
   for (let i = 0; i < a.length; i++) {
@@ -88,6 +93,8 @@ const opts = { url: "", level: "AA", headed: false, out: "", timeout: 45000, dis
     else if (arg === "--no-html") opts.html = false;
     else if (arg === "--json" && a[i + 1]) opts.json = a[++i];
     else if (arg === "--no-visual") opts.visual = false;
+    else if (arg === "--consistency") opts.consistency = true;
+    else if (arg === "--no-forms") opts.forms = false;
     else if (!arg.startsWith("-") && !opts.url) opts.url = arg;
   }
 }
@@ -132,7 +139,8 @@ if (existsSync(join(WAVE_EXT_PATH, "manifest.json"))) {
   try {
     context = await chromium.launchPersistentContext(userDataDir, {
       headless: !opts.headed, channel: opts.headed ? undefined : "chromium", viewport, locale: "pl-PL",
-      args: [`--disable-extensions-except=${WAVE_EXT_PATH}`, `--load-extension=${WAVE_EXT_PATH}`],
+      // autoplay: jak u kogoś, kto już odwiedzał stronę — potrzebne do testu dźwięku (1.4.2)
+      args: [`--disable-extensions-except=${WAVE_EXT_PATH}`, `--load-extension=${WAVE_EXT_PATH}`, "--autoplay-policy=no-user-gesture-required"],
     });
     page = context.pages()[0] || (await context.newPage());
     waveLoaded = true;
@@ -148,11 +156,22 @@ if (existsSync(join(WAVE_EXT_PATH, "manifest.json"))) {
 }
 if (!page) {
   for (const channel of [undefined, "chrome", "msedge"]) {
-    try { browser = await chromium.launch({ headless: !opts.headed, channel }); break; } catch (e) { if (channel === "msedge") throw e; }
+    try { browser = await chromium.launch({ headless: !opts.headed, channel, args: ["--autoplay-policy=no-user-gesture-required"] }); break; } catch (e) { if (channel === "msedge") throw e; }
   }
   context = await browser.newContext({ viewport, locale: "pl-PL", userAgent: opts.headed ? undefined : plainUA(browser.version()) });
   page = await context.newPage();
 }
+// 1.4.2: zapamiętaj konteksty Web Audio (dźwięk generowany w JS), żeby sprawdzić, czy grają
+await context.addInitScript(() => {
+  try {
+    const Orig = window.AudioContext || window.webkitAudioContext;
+    if (!Orig || Orig.__wa) return;
+    window.__waAudioCtx = [];
+    const Wrapped = function (...a) { const c = new Orig(...a); window.__waAudioCtx.push(c); return c; };
+    Wrapped.prototype = Orig.prototype; Wrapped.__wa = true;
+    window.AudioContext = Wrapped;
+  } catch { /* brak Web Audio */ }
+}).catch(() => {});
 console.log(`Wtyczka WAVE: ${waveLoaded ? (opts.headed ? "załadowana w oknie podglądu" : "załadowana (tryb bez okna)") : "niedostępna"}`);
 
 async function cleanup() {
@@ -305,6 +324,7 @@ if (behavior && behavior.mouse.length) {
 }
 console.log("-> Obserwacja ruchu i automatycznych zmian na stronie (7 s bez interakcji)...");
 const motion = await page.evaluate((ms) => window.__wa.motionWatch(ms), 7000).catch((e) => { console.warn(`   motionWatch: ${e.message}`); return []; });
+const audio = await page.evaluate(() => window.__wa.audioScan()).catch(() => []);
 const finalUrl = page.url();
 const httpStatus = response ? response.status() : null;
 const headings = headingAnalysis(own);
@@ -365,7 +385,8 @@ console.log("-> Test linku „przejdź do treści” i skrótów jednoklawiszowy
 const skipTests = await skipLinkTests({ page, quality, settle, ensureInjected }).catch((e) => { console.warn(`   skip link: ${e.message}`); return []; });
 await ensureInjected().catch(() => {});
 // Po przeładowaniu strony w trakcie testów (np. link przeniósł na inną stronę) baner cookies może wrócić — zamknij go ponownie
-if (consent && consentReport.closed && skipTests.some((x) => x.verdict === "navigated")) {
+async function redismissConsent() {
+  if (!consent || !consentReport.closed) return;
   for (let t = 0; t < 6; t++) {
     const again = await page.evaluate(() => window.__wa.findConsent()).catch(() => null);
     if (!again) { if (t > 1) break; await page.waitForTimeout(500); await ensureInjected(); continue; }
@@ -375,6 +396,7 @@ if (consent && consentReport.closed && skipTests.some((x) => x.verdict === "navi
     break;
   }
 }
+if (skipTests.some((x) => x.verdict === "navigated")) await redismissConsent();
 // Testy wizualne (sekcja 9) — przed skrótami, które mogą zmienić stronę
 const visual = { focus: (sr && sr.focusChecks) || [], onFocus: (sr && sr.onFocus) || [], ran: opts.visual };
 if (opts.visual) {
@@ -385,12 +407,64 @@ if (opts.visual) {
   visual.reflow = await reflowTests({ page, shotsDir, shotsDirName, viewport, ensureInjected }).catch((e) => { console.warn(`   reflow: ${e.message}`); return []; });
   await ensureInjected().catch(() => {});
 }
+// Aktywacja klawiaturą: Enter/Spacja na wyzwalaczach (rozwiń, więcej, menu…) w porównaniu z kliknięciem myszą
+const activation = [];
+{
+  const cands = await page.evaluate(() => window.__wa.activationCandidates(20)).catch(() => []);
+  if (cands.length) console.log(`-> Aktywacja klawiaturą (Enter/Spacja vs mysz): ${cands.length} ${plural(cands.length, "wyzwalacz", "wyzwalacze", "wyzwalaczy")}...`);
+  if (cands.length) await page.evaluate((ms) => window.__wa.noiseWatch(ms), 1500).catch(() => {});
+  for (const c of cands) {
+    const r = await testActivation({ page, context, ref: c.ref, isButton: c.role === "button", noiseDone: true }).catch((e) => ({ error: e.message.split("\n")[0] }));
+    activation.push({ ...c, ...r });
+    if (r.nav) { await ensureInjected().catch(() => {}); break; } // po powrocie numery elementów są nieaktualne
+  }
+  await page.evaluate(() => { const a = document.activeElement; if (a && a.blur) a.blur(); window.scrollTo(0, 0); }).catch(() => {});
+}
 const shortcuts = await shortcutTests({ page, finalUrl, settle }).catch((e) => { console.warn(`   skróty: ${e.message}`); return { found: [], tested: 0, error: e.message }; });
 await ensureInjected().catch(() => {});
+// Klawiatura w widżetach złożonych (tablist, menu, listbox…) — 2.1.1
+const widgets = [];
+{
+  const cands = await page.evaluate(() => window.__wa.widgetCandidates(6)).catch(() => []);
+  if (cands.length) console.log(`-> Klawiatura w widżetach (strzałki): ${cands.length}...`);
+  for (const c of cands) widgets.push({ ...c, ...(await testWidgetKeys({ page, cand: c }).catch((e) => ({ error: e.message.split("\n")[0] }))) });
+}
+// Okna dialogowe otwierane z klawiatury — 2.4.3, 2.1.2
+const dialogs = [];
+{
+  const trig = activation.filter((a) => a.opensDialog).slice(0, 4);
+  if (trig.length) console.log(`-> Okna dialogowe (fokus, Tab, Esc, powrót fokusu): ${trig.length}...`);
+  for (const a of trig) {
+    const r = await testDialog({ page, ref: a.ref, isButton: a.role === "button" }).catch((e) => ({ error: e.message.split("\n")[0] }));
+    dialogs.push({ ...r, trigger: a.name, triggerSnippet: a.snippet });
+    if (page.url().split("#")[0] !== finalUrl.split("#")[0]) { await page.goto(finalUrl, { waitUntil: "domcontentloaded" }).catch(() => {}); await ensureInjected().catch(() => {}); await redismissConsent(); break; }
+  }
+}
+// Formularze: wysyłka z błędami przy zablokowanej sieci — 3.3.1, 4.1.3
+const forms = [];
+if (opts.forms) {
+  const cands = await page.evaluate(() => window.__wa.formCandidates(3)).catch(() => []);
+  if (cands.length) console.log(`-> Formularze: komunikaty błędów (sieć zablokowana — nic nie jest wysyłane): ${cands.length}...`);
+  for (const c of cands) forms.push({ ...c, ...(await testFormErrors({ page, cand: c }).catch((e) => ({ error: e.message.split("\n")[0] }))) });
+  await ensureInjected().catch(() => {});
+}
+// Spójność z podstronami — 3.2.3, 3.2.4, 3.2.6
+let consistency = null;
+if (opts.consistency) {
+  console.log("-> Spójność z podstronami (nawigacja, nazwy, pomoc)...");
+  const sig = await page.evaluate(() => window.__wa.siteSignature()).catch(() => null);
+  if (sig) {
+    const inject = async (p) => { await p.evaluate(axeSource); await p.evaluate(pageLib); };
+    const subs = await collectSubpages({ context, sig, inject, max: 3, timeout: opts.timeout, log: (m) => console.log(m) });
+    consistency = subs.length ? compareConsistency(sig, subs) : { pages: [sig.url], none: "nie udało się otworzyć żadnej podstrony z nawigacji" };
+  }
+}
 const srAll = srFindings(sr, axeMain).map(applyLevel);
 {
   const hasStructure = headings.page.length > 0 || !!(sr && sr.lists && sr.lists.landmarks.some((l) => l.role === "main"));
   behaviorAll.push(...behaviorPostFindings(sr, skipTests, shortcuts, hasStructure).map(applyLevel));
+  behaviorAll.push(...activationFindings(activation).map(applyLevel));
+  behaviorAll.push(...[...activationSrFindings(activation), ...dialogFindings(dialogs), ...widgetFindings(widgets), ...audioFindings(audio), ...formFindings(forms), ...consistencyFindings(consistency)].map(applyLevel));
 }
 qualityAll.push(...landmarkQuality(sr));
 // drugi przebieg łączenia: zgłoszenia powstałe po przejściu Tabem + pozostałe wyniki WAVE/IBM
@@ -426,7 +500,7 @@ errorsAll.forEach((f) => { sevCount[f.severity] = (sevCount[f.severity] || 0) + 
 // ---------------------------------------------------------------------------
 // Raport
 // ---------------------------------------------------------------------------
-const R = { finalUrl, errorsAll, sevCount, opts, own, httpStatus, viewport, consent, consentReport, axeMain, warningsAll, axeReview, behaviorAll, sr, qualityAll, headings, shotStats, waveLoaded, waveRes, ibmRes, enginesRan, ownErrors, axeErrors, lang, headingFindings, ownWarnings, consentHeadings, consentFindings, srAll, behavior, motion, skipTests, shortcuts, shotsDir, visual, visualAll };
+const R = { finalUrl, errorsAll, sevCount, opts, own, httpStatus, viewport, consent, consentReport, axeMain, warningsAll, axeReview, behaviorAll, sr, qualityAll, headings, shotStats, waveLoaded, waveRes, ibmRes, enginesRan, ownErrors, axeErrors, lang, headingFindings, ownWarnings, consentHeadings, consentFindings, srAll, behavior, motion, skipTests, shortcuts, shotsDir, visual, visualAll, activation, dyn: { widgets, dialogs, forms, audio, consistency } };
 let { md, srTxtPath, readoutText, tabText, now, hostname } = buildMarkdown(R);
 const summaryLine = `Błędy: ${errorsAll.length} reguł / ${Object.values(sevCount).reduce((a, b) => a + b, 0)} wystąpień · „to zależy”: ${warningsAll.length} · do weryfikacji (axe): ${axeReview.length} · nagłówki strony: ${headings.page.length}`;
 

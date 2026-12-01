@@ -11,6 +11,12 @@ websites.json
 # Wtyczka WAVE (WebAIM) — oprogramowanie zamknięte, nie wolno jej redystrybuować; każdy dodaje własną kopię
 engine/vendor/wave/
 
+# emails.json JEST w repozytorium (przykład). Prawdziwe adresy zostają lokalnie dzięki:
+#   git update-index --skip-worktree emails.json   (zob. README)
+
+# Kopie robocze Claude Code
+.claude/worktrees/
+
 # Pliki robocze, kopie zapasowe
 Claude-tmp/
 *.bak-*

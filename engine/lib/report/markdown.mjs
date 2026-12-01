@@ -5,7 +5,7 @@ import { byLine } from "../merge.mjs";
 
 // R: wszystkie dane z przebiegu audytu (zob. wcag_auditor.mjs)
 export function buildMarkdown(R) {
-  const { finalUrl, errorsAll, sevCount, opts, own, httpStatus, viewport, consent, consentReport, axeMain, warningsAll, axeReview, behaviorAll, sr, qualityAll, headings, shotStats, waveRes, enginesRan, ownErrors, axeErrors, lang, headingFindings, ownWarnings, consentHeadings, consentFindings, srAll, behavior, motion, skipTests, shortcuts, shotsDir, visual, visualAll } = R;
+  const { finalUrl, errorsAll, sevCount, opts, own, httpStatus, viewport, consent, consentReport, axeMain, warningsAll, axeReview, behaviorAll, sr, qualityAll, headings, shotStats, waveRes, enginesRan, ownErrors, axeErrors, lang, headingFindings, ownWarnings, consentHeadings, consentFindings, srAll, behavior, motion, skipTests, shortcuts, shotsDir, visual, visualAll, activation, dyn = {} } = R;
 // ---------------------------------------------------------------------------
 // Raport Markdown
 // ---------------------------------------------------------------------------
@@ -365,6 +365,37 @@ md += `Testy, których nie robią axe ani WAVE: skaner naciska klawisze, obserwu
   rows.push(["Link „przejdź do treści”", "2.4.1", skipTests.length
     ? skipTests.map((x) => `${x.verdict === "works" ? OK : BAD} „${x.name}” — ${x.verdict === "works" ? "działa (fokus trafia do treści głównej)" : x.verdict === "no-target" ? "cel nie istnieje" : x.verdict === "stays" ? "fokus nie trafia do treści" : x.verdict === "unreachable" ? "nie da się zfokusować" : x.verdict === "navigated" ? "przenosi na inną stronę" : "błąd testu"}`).join("<br>")
     : "— brak linku pomijającego (2.4.1 mogą spełniać punkty orientacyjne i nagłówki)"]);
+  {
+    const act = activation || [];
+    const mo = act.filter((a) => a.verdict === "mouse-only").length, none = act.filter((a) => a.verdict === "nothing").length, ok = act.filter((a) => a.verdict === "ok").length;
+    rows.push(["Aktywacja klawiaturą (Enter/Spacja) a myszą", "2.1.1", act.length
+      ? [mo ? `${BAD} ${mo} działa tylko myszą` : null, none ? `${WARN} ${none} bez widocznego efektu` : null, ok ? `${OK} ${ok} działa z klawiatury` : null].filter(Boolean).join("; ") + ` (sprawdzono ${act.length})`
+      : "— brak wyzwalaczy do sprawdzenia"]);
+  }
+  {
+    const okSr = (activation || []).filter((a) => a.verdict === "ok" && a.sr);
+    if (okSr.length) rows.push(["Czy czytnik dowie się o zmianie; zgodność aria-expanded", "4.1.3, 4.1.2",
+      [has("change-not-announced") ? `${WARN} ${cnt("change-not-announced")} bez ogłoszenia` : null, has("expanded-state-mismatch") ? `${BAD} ${cnt("expanded-state-mismatch")} niespójny aria-expanded` : null].filter(Boolean).join("; ") || `${OK} każda zmiana jest ogłaszana (stan ARIA, komunikat, fokus lub okno)` + ` (sprawdzono ${okSr.length})`]);
+    const trapRes = sr && sr.trap ? (sr.trap.escape && !sr.trap.escape.escaped ? `${BAD} fokus uwięziony — nie da się wyjść (Tab, Esc, Shift+Tab)` : `${WARN} pętla fokusu, wyjście: ${(sr.trap.escape && sr.trap.escape.how) || "?"}`) : sr && sr.steps ? `${OK} brak (${sr.steps.length} kroków Tab)` : "— wymaga symulacji czytnika";
+    rows.push(["Pułapka klawiatury", "2.1.2", trapRes]);
+    const dl = (dyn.dialogs || []).filter((d) => d.opened);
+    rows.push(["Okna dialogowe: fokus, Tab, Esc, powrót fokusu", "2.4.3, 2.1.2", dl.length
+      ? dl.map((d) => `${d.problems.length ? (has("dialog-keyboard") && (!d.focusInside || d.escapes || !d.escCloses || d.focusReturned === false) ? BAD : WARN) : OK} „${d.trigger}” — ${d.problems.length ? d.problems.join(", ") : "poprawnie"}`).join("<br>")
+      : "— nie znaleziono okien otwieranych z klawiatury"]);
+    const wg = dyn.widgets || [];
+    rows.push(["Strzałki w widżetach (zakładki, menu, listy)", "2.1.1", wg.length
+      ? [has("widget-arrow-keys") ? `${BAD} ${cnt("widget-arrow-keys")} bez obsługi strzałek` : null, wg.filter((w) => w.arrows).length ? `${OK} ${wg.filter((w) => w.arrows).length} działa` : null, has("widget-tab-stops") ? `${WARN} ${cnt("widget-tab-stops")} wiele przystanków Tab` : null].filter(Boolean).join("; ")
+      : "— brak widżetów z rolami ARIA"]);
+    const fm = dyn.forms || [];
+    const FV = { ok: "komunikaty powiązane i ogłoszone", native: "walidacja przeglądarki (dostępna)", "not-announced": "komunikaty nie są ogłaszane", "not-associated": "komunikat niepowiązany z polem", "color-only": "błąd tylko kolorem", "server-only": "sprawdzanie tylko na serwerze — do weryfikacji", "no-reaction": "brak reakcji — do weryfikacji", gone: "formularz zniknął" };
+    rows.push(["Błędy w formularzach (wysyłka przy zablokowanej sieci)", "3.3.1, 4.1.3", fm.length
+      ? fm.map((f) => f.skipped ? `— „${f.name || f.button}”: ${f.skipped}` : f.error ? `— „${f.name || f.button}”: błąd testu` : `${["ok", "native"].includes(f.verdict) ? OK : ["color-only"].includes(f.verdict) ? BAD : WARN} „${f.name || f.button}” — ${FV[f.verdict] || f.verdict}`).join("<br>")
+      : "— brak formularzy z przyciskiem wysyłania (płatności i wyszukiwarki pomijane)"]);
+    rows.push(["Dźwięk odtwarzany automatycznie", "1.4.2", (dyn.audio || []).length ? `${has("audio-autoplay") && has("audio-autoplay").kind === "error" ? BAD : WARN} ${(dyn.audio || []).length} źródło dźwięku` : `${OK} brak`]);
+    const cs = dyn.consistency;
+    rows.push(["Spójność z podstronami (nawigacja, nazwy, pomoc)", "3.2.3, 3.2.4, 3.2.6", !cs ? "— nie wykonano (opcja --consistency)" : cs.none ? `— ${cs.none}`
+      : [has("consistent-navigation") ? `${BAD} kolejność nawigacji` : null, has("consistent-identification") ? `${WARN} różne nazwy` : null, has("consistent-help") ? `${BAD} pomoc w innym miejscu` : null].filter(Boolean).join("; ") || `${OK} spójne (porównano: ${cs.pages.join(", ")})`]);
+  }
   rows.push(["Skróty jednoklawiszowe", "2.1.4", shortcuts && shortcuts.tested
     ? (shortcuts.found.length ? `${WARN} ${shortcuts.found.map((k) => `„${k.key}”`).join(", ")}` : `${OK} brak`) + ` (sprawdzono ${shortcuts.tested} klawiszy)`
     : "— nie wykonano"]);

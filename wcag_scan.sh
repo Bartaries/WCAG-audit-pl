@@ -5,6 +5,8 @@
 #   WCAG_REPORTS_DIR   katalog raportów (domyślnie ./Raports obok skryptu)
 #   WCAG_WEBSITES      plik z biblioteką stron (domyślnie ./websites.json, a gdy go brak — websites.example.json)
 #   WCAG_WAVE_EXT      katalog rozpakowanej wtyczki WAVE (domyślnie engine/vendor/wave)
+#   WCAG_EMAILS        plik z adresatami i serwerem poczty (domyślnie ./emails.json)
+#   WCAG_SMTP_PASSWORD hasło SMTP (gdy brak — skrypt zapyta przy wysyłce; nigdy nie jest zapisywane)
 
 # Upewniamy się, że ~/.local/bin jest w PATH
 export PATH="$HOME/.local/bin:$PATH"
@@ -24,6 +26,54 @@ if [ ! -d "${SCRIPT_DIR}/engine/node_modules" ]; then
     echo "  cd \"${SCRIPT_DIR}/engine\" && npm install && npx playwright-core install chromium"
     exit 1
 fi
+
+EMAILS_FILE="${WCAG_EMAILS:-${SCRIPT_DIR}/emails.json}"
+
+# Wysyłka raportu e-mailem: wybór plików i adresatów (emails.json), wysyłka przez engine/send_mail.py
+send_report_mail() {
+    echo ""
+    read -rp "Czy wysłać raport e-mailem? [t/N]: " SEND_MAIL
+    [[ "${SEND_MAIL}" =~ ^[tTyY] ]] || return 0
+    if [ ! -f "${EMAILS_FILE}" ]; then
+        echo "Brak pliku ${EMAILS_FILE} — wpisz w nim adresatów i serwer poczty (zob. README)."
+        return 0
+    fi
+    echo ""
+    echo "Które pliki wysłać? (numery po przecinku, domyślnie 1)"
+    local names=("raport.html" "raport.md" "czytnik.txt")
+    local i=1 n
+    for n in "${names[@]}"; do
+        [ -f "${REPORT_DIR}/${n}" ] && printf "  %d) %-12s %s\n" "$i" "$n" "$(du -h "${REPORT_DIR}/${n}" | cut -f1)"
+        i=$((i + 1))
+    done
+    echo "  4) cały katalog jako ZIP (z zrzutami ekranu)"
+    read -rp "Pliki [1]: " FILE_CHOICE
+    FILE_CHOICE="$(trim "${FILE_CHOICE:-1}")"
+    local files=() zip_tmp="" c
+    for c in ${FILE_CHOICE//,/ }; do
+        case "$c" in
+            1|2|3) [ -f "${REPORT_DIR}/${names[$((c - 1))]}" ] && files+=("${REPORT_DIR}/${names[$((c - 1))]}") ;;
+            4)
+                zip_tmp="$(mktemp -d)/$(basename "${REPORT_DIR}").zip"
+                (cd "$(dirname "${REPORT_DIR}")" && zip -qr "${zip_tmp}" "$(basename "${REPORT_DIR}")") && files+=("${zip_tmp}")
+                ;;
+            *) echo "Pomijam nieznany wybór: $c" ;;
+        esac
+    done
+    if [ ${#files[@]} -eq 0 ]; then
+        echo "Nie wybrano żadnego pliku — nie wysłano."
+        return 0
+    fi
+    echo ""
+    echo "Do kogo wysłać? (numery po przecinku, Enter = wszyscy)"
+    python3 -I "${SCRIPT_DIR}/engine/send_mail.py" --config "${EMAILS_FILE}" --list || return 0
+    read -rp "Adresaci [wszyscy]: " TO_CHOICE
+    TO_CHOICE="$(trim "${TO_CHOICE:-all}")"
+    python3 -I "${SCRIPT_DIR}/engine/send_mail.py" --config "${EMAILS_FILE}" --to "${TO_CHOICE}" \
+        --report-dir "${REPORT_DIR}" --url "${TARGET_URL}" --level "${LEVEL}" "${files[@]}"
+    [ -n "${zip_tmp}" ] && rm -rf "$(dirname "${zip_tmp}")"
+    return 0
+}
 
 # Usuwa białe znaki z początku i końca (xargs wywraca się na apostrofach i cudzysłowach)
 trim() {
@@ -110,13 +160,43 @@ case "${LEVEL_CHOICE}" in
 esac
 
 echo ""
+# 3. Tryb: raport (domyślny, jak dotąd) albo inspektor interaktywny (na żywo, bez zapisu do pliku)
+echo "Wybierz tryb:"
+echo "  1) Raport              (domyślny — pełny audyt, zapis raportu do katalogu)"
+echo "  2) Moduł dynamicznej oceny zgodności WCAG   (klikasz elementy strony i oglądasz je w osobnym oknie; nic nie jest zapisywane)"
+read -rp "Twój wybór [1-2, domyślnie 1]: " MODE_CHOICE
+MODE_CHOICE="$(trim "${MODE_CHOICE}")"
+if [ "${MODE_CHOICE}" = "2" ]; then
+    echo ""
+    echo "--------------------------------------------------"
+    echo "Moduł dynamicznej oceny zgodności WCAG 2.2 ${LEVEL}: ${TARGET_URL}"
+    echo "  • „Wybierz element” w oknie inspektora (albo Alt+Shift+X w oknie strony), potem klik w element"
+    echo "  • albo przechodź po stronie klawiszem Tab — inspektor śledzi fokus"
+    echo "  • „Skanuj stronę” dołącza wyniki WAVE i IBM; zamknij okna, żeby zakończyć"
+    echo "--------------------------------------------------"
+    node "${SCRIPT_DIR}/engine/inspect.mjs" "${TARGET_URL}" --level "${LEVEL}"
+    exit $?
+fi
+
+# Spójność z podstronami (3.2.3, 3.2.4, 3.2.6): skaner otwiera do 3 podstron z menu tej samej domeny
+EXTRA_ARGS=()
+CONSISTENCY="nie"
+read -rp "Sprawdzić spójność z podstronami (menu, nazwy linków, położenie pomocy; +30–60 s)? [t/N]: " CONS_ANSWER
+if [[ "${CONS_ANSWER,,}" =~ ^(t|tak|y|yes)$ ]]; then
+    EXTRA_ARGS+=(--consistency)
+    CONSISTENCY="tak (3 podstrony z menu)"
+fi
+
+echo ""
 echo "--------------------------------------------------"
 echo "Rozpoczynam audyt:"
 echo "  Strona:       ${TARGET_URL}"
 echo "  Poziom:       WCAG 2.2 ${LEVEL}"
 echo "  Podgląd:      włączony (okno przeglądarki z wtyczką WAVE)"
 echo "  Baner cookies: zostanie zbadany osobno i zamknięty przed audytem strony"
-echo "  Czas:         ok. 1,5–2 min (symulacja czytnika, testy zachowania i wizualne)"
+echo "  Podstrony:    ${CONSISTENCY}"
+echo "  Formularze:   wysyłka z błędami przy zablokowanej sieci (nic nie jest wysyłane)"
+echo "  Czas:         ok. 2–2,5 min (symulacja czytnika, testy zachowania i wizualne)"
 echo "--------------------------------------------------"
 echo ""
 
@@ -131,7 +211,7 @@ REPORT_FILE="${REPORT_DIR}/raport.md"
 HTML_FILE="${REPORT_DIR}/raport.html"
 
 # Uruchomienie silnika audytu
-node "${SCRIPT_DIR}/engine/wcag_auditor.mjs" "${TARGET_URL}" --level "${LEVEL}" --headed --out-dir "${REPORT_DIR}"
+node "${SCRIPT_DIR}/engine/wcag_auditor.mjs" "${TARGET_URL}" --level "${LEVEL}" --headed --out-dir "${REPORT_DIR}" "${EXTRA_ARGS[@]}"
 EXIT_CODE=$?
 
 # Oczyszczenie ewentualnych kodów ANSI z pliku
@@ -163,6 +243,7 @@ if [ -f "${REPORT_FILE}" ]; then
         xdg-open "https://wave.webaim.org/report#/${TARGET_URL}" >/dev/null 2>&1 &
         echo "Otwarto raport WAVE w przeglądarce."
     fi
+    send_report_mail
 else
     echo "Skanowanie zakończone (kod wyjścia: ${EXIT_CODE})."
 fi

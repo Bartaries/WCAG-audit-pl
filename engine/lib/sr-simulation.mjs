@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { focusComparable, focusClip, pngDiff, focusVerdict, sideBySide } from "./visual.mjs";
 import { tri, normTxt, plural } from "./wcag.mjs";
+import { escapeProbe } from "./keyboard.mjs";
 
 // ---------------------------------------------------------------------------
 // Symulacja czytnika ekranu: drzewo dostępności Chrome (to samo, z którego korzysta NVDA/JAWS
@@ -228,12 +229,24 @@ export async function srSimulation(env) {
       continue;
     }
     const last = steps[steps.length - 1];
-    if (info.isFrame && last && last.isFrame && last.selector === info.selector) { last.frameSteps++; continue; }
+    if (info.isFrame && last && last.isFrame && last.selector === info.selector) {
+      last.frameSteps++;
+      if (last.frameSteps === 80) { // 2.1.2: czy z ramki da się wyjść?
+        const p = await escapeProbe(page, [], { frame: true }).catch(() => ({ escaped: true }));
+        if (!p.escaped) { trap = { at: steps.length, back: steps.length, info: last, frame: true, escape: p }; stopReason = "fokus utknął w ramce (iframe) — nie da się z niej wyjść klawiaturą"; break; }
+        last.frameEscape = p.how;
+      }
+      continue;
+    }
     if (info.repeatOf !== null) {
       const first = steps[0];
       if (first && info.repeatOf === first.i) { stopReason = "fokus wrócił do pierwszego elementu (pełny przebieg)"; break; }
       const prev = steps.find((s) => s.i === info.repeatOf);
       trap = { at: steps.length + 1, back: prev ? steps.indexOf(prev) + 1 : null, info };
+      // 2.1.2: spróbuj wyjść z cyklu (Tab dalej, Esc + Tab, Shift+Tab)
+      const cycle = prev ? steps.slice(steps.indexOf(prev)).map((s) => s.ref).filter(Boolean) : [info.ref];
+      trap.escape = await escapeProbe(page, cycle).catch(() => ({ escaped: true, how: "nie sprawdzono" }));
+      trap.cycle = cycle.length;
       stopReason = `fokus wrócił do elementu nr ${trap.back ?? "?"} zamiast przejść dalej`;
       break;
     }

@@ -25,6 +25,13 @@
   CAPTCHA z obrazka; tylko-mysz: Kafelek (onclick), mapa (addEventListener), „Wybierz pakiet” (React), Rozwiń
   (tabindex bez klawiatury), Tło okna (bez kursora → do sprawdzenia); NIE: karta z linkiem w środku.
   Ruch: karuzela (transform) i ticker CSS bez pauzy, odliczanie (tekst); NIE: slider z „Zatrzymaj”, mały spinner.
+  Aktywacja klawiaturą: „Kliknij, aby dowiedzieć się więcej” (role=button, tylko klik) → mysz działa, Enter nie (2.1.1);
+  „Pokaż warunki dostawy” (<button aria-expanded>) → działa (NIE zgłaszać); „Zobacz regulamin promocji” (href="#") → nic.
+  Testy dynamiczne: „Pokaż więcej opinii” — treść bez ogłoszenia (4.1.3); „Pokaż godziny otwarcia” — aria-expanded kłamie (4.1.2);
+  okno „Otwórz warunki promocji” poprawne (NIE zgłaszać), „Otwórz formularz oddzwonienia” — fokus zostaje, brak Esc, brak aria-modal;
+  zakładki „Pakiety” poprawne, „Okres umowy” bez strzałek + 2 przystanki Tab; <audio autoplay loop> bez kontrolek (1.4.2);
+  formularz „Zapis na newsletter” poprawny, „Zamów rozmowę” — błąd tylko kolorem, „Zapytanie ofertowe” — tylko serwer (fetch POST, blokowany);
+  pułapka klawiatury na końcu strony (2.1.2); podstrona-b.html — inna kolejność menu, inna nazwa linku, pomoc w nagłówku.
   Link „Przejdź do treści” → #brak-celu (nie działa), „Skip to main content” działa, logo z aria-label „Przejdź do
   głównej treści” prowadzi na inną stronę (2.4.4 — przypadek spotkany na prawdziwej stronie). Klawisz „s” → fokus w wyszukiwarce (2.1.4).
   Pasek czatu (position:fixed na dole) zasłania fokus przy przechodzeniu Tabem w dół strony (2.4.11).
@@ -47,6 +54,8 @@
   .faint:focus { outline: none; background: #f0f0f0; }
   .tip { display: none; position: absolute; background: #333; color: #fff; padding: 4px 8px; }
   .tipbtn:hover + .tip { display: block; }
+  .dlg { position: fixed; top: 20%; left: 30%; width: 40%; background: #fff; border: 2px solid #333; padding: 16px; z-index: 50; }
+  .dlg-small { top: auto; bottom: 10px; left: 10px; width: 260px; }
   @keyframes tick { from { transform: translateX(0); } to { transform: translateX(-40%); } }
   @keyframes spin { to { transform: rotate(360deg); } }
 </style>
@@ -69,7 +78,7 @@
   <a href="/inna-strona.html" aria-label="Przejdź do głównej treści"><img src="/img/logo.png" alt="" width="40" height="20"></a>
   <h2 style="display:none">DOŁĄCZ DO NAS</h2>
   <h2 style="display:none">DOŁĄCZ DO NAS</h2>
-  <nav aria-label="Nawigacja główna"><ul><li><a href="/start">Strona główna</a></li></ul></nav>
+  <nav aria-label="Nawigacja główna"><ul><li><a href="/start">Strona główna</a> <a href="/podstrona-a.html">Oferta</a> <a href="/podstrona-b.html">Usługi</a></li></ul></nav>
 </header>
 
 <main id="main">
@@ -168,6 +177,9 @@
     <div id="reactish" style="cursor:pointer">Wybierz pakiet</div>
     <div class="cardlink" style="cursor:pointer" onclick="void 0"><a href="/oferta-x">Oferta X</a></div>
     <div class="modal-bg" onclick="void 0">Tło okna</div>
+    <div role="button" tabindex="0" id="more-mouse">Kliknij, aby dowiedzieć się więcej</div><div id="more-mouse-txt" hidden>Szczegóły oferty dostępne tylko po kliknięciu myszą.</div>
+    <button type="button" id="more-ok" aria-expanded="false" aria-controls="more-ok-txt">Pokaż warunki dostawy</button><div id="more-ok-txt" hidden>Dostawa w 24 godziny.</div>
+    <a href="#" id="dead-link">Zobacz regulamin promocji</a>
     <div class="carousel" style="width:300px;height:60px;overflow:hidden;border:1px solid #ccc"><div class="track" style="display:flex;width:900px"><div style="width:300px">Slajd 1</div><div style="width:300px">Slajd 2</div><div style="width:300px">Slajd 3</div></div></div>
     <div class="slider2" style="width:300px;height:80px;border:1px solid #ccc"><div class="slide">Slajd A</div><button type="button">Zatrzymaj</button></div>
     <div class="countdown" style="width:240px;height:30px">Koniec promocji za 60 s</div>
@@ -186,16 +198,70 @@
 </main>
 <footer>
   <nav aria-label="Stopka">
-    <ul><li><a href="/o-nas">O nas</a></li></ul>
+    <ul><li><a href="/o-nas">O nas</a> <a href="/pomoc">Pomoc</a></li></ul>
     <nav aria-label="Serwisy społecznościowe"><ul><li><a href="https://example.org/fb">Facebook</a></li></ul></nav>
   </nav>
 </footer>
 <div class="chat">Czat z konsultantem</div>
+<!-- testy dynamiczne: na końcu strony, żeby nie przesuwać układu starszych przypadków -->
+<section aria-label="Testy dynamiczne">
+    <button type="button" id="more-silent">Pokaż więcej opinii</button><div id="more-silent-txt" hidden>Bardzo dobra obsługa, polecam wszystkim znajomym.</div>
+    <button type="button" id="exp-lie" aria-expanded="false" aria-controls="exp-lie-txt">Pokaż godziny otwarcia</button><div id="exp-lie-txt" hidden>Pon.–pt. 8–20</div>
+    <button type="button" id="dlg-good-open">Otwórz warunki promocji</button>
+    <div id="dlg-good" role="dialog" aria-modal="true" aria-labelledby="dlg-good-t" hidden class="dlg"><h2 id="dlg-good-t">Warunki promocji</h2><p>Promocja obowiązuje do końca roku.</p><button type="button" id="dlg-good-ok">Rozumiem</button> <button type="button" id="dlg-good-x">Zamknij</button></div>
+    <button type="button" id="dlg-bad-open">Otwórz formularz oddzwonienia</button>
+    <div id="dlg-bad" role="dialog" hidden class="dlg dlg-small"><p>Zostaw numer, oddzwonimy.</p><button type="button" id="dlg-bad-x">Zamknij</button></div>
+    <div role="tablist" aria-label="Pakiety" id="tabs-good"><button role="tab" type="button" aria-selected="true" tabindex="0" aria-controls="tp1">Mały</button><button role="tab" type="button" aria-selected="false" tabindex="-1" aria-controls="tp1">Duży</button></div><div role="tabpanel" id="tp1" aria-label="Pakiet">Pakiet mały</div>
+    <div role="tablist" aria-label="Okres umowy" id="tabs-bad"><span role="tab" tabindex="0" aria-selected="true">12 miesięcy</span><span role="tab" tabindex="0" aria-selected="false">24 miesiące</span></div>
+    <audio src="dzwiek.wav" autoplay loop></audio>
+    <form id="form-good" novalidate aria-label="Zapis na newsletter"><div id="fg-sum" role="alert"></div><label for="fg-mail">E-mail</label> <input id="fg-mail" type="email" aria-describedby="fg-err"><span id="fg-err"></span> <button>Zapisz</button></form>
+    <form id="form-bad" novalidate aria-label="Zamów rozmowę"><label for="fb-tel">Telefon</label> <input id="fb-tel" type="tel"> <button>Zamów</button></form>
+    <form id="form-srv" aria-label="Zapytanie ofertowe"><label for="fs-name">Firma</label> <input id="fs-name" name="firma"> <button>Wyślij zapytanie</button></form>
+</section>
+<div class="trap"><label>Kod polecający <input id="trap1"></label> <label>Kod zniżki <input id="trap2"></label></div>
 
 <script>
   // grupa B: obsługa zdarzeń, ruch, skrót klawiszowy
   document.getElementById("jsclick").addEventListener("click", () => {});
   document.getElementById("nokey").addEventListener("click", () => {});
+  document.getElementById("more-mouse").addEventListener("click", () => { const t = document.getElementById("more-mouse-txt"); t.hidden = !t.hidden; });
+  document.getElementById("more-ok").addEventListener("click", (e) => { const b = e.currentTarget, t = document.getElementById("more-ok-txt"); t.hidden = !t.hidden; b.setAttribute("aria-expanded", String(!t.hidden)); });
+  document.getElementById("dead-link").addEventListener("click", (e) => e.preventDefault());
+  document.getElementById("more-silent").addEventListener("click", () => { document.getElementById("more-silent-txt").hidden = false; });
+  document.getElementById("exp-lie").addEventListener("click", (e) => { const b = e.currentTarget; b.setAttribute("aria-expanded", b.getAttribute("aria-expanded") === "true" ? "false" : "true"); });
+  // okno poprawne: fokus do okna, pętla Tab, Esc zamyka, fokus wraca
+  const dg = document.getElementById("dlg-good"), dgOpen = document.getElementById("dlg-good-open");
+  const dgClose = () => { dg.hidden = true; dgOpen.focus(); };
+  dgOpen.addEventListener("click", () => { dg.hidden = false; document.getElementById("dlg-good-ok").focus(); });
+  document.getElementById("dlg-good-ok").addEventListener("click", dgClose);
+  document.getElementById("dlg-good-x").addEventListener("click", dgClose);
+  dg.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); dgClose(); return; }
+    if (e.key !== "Tab") return;
+    const f = [...dg.querySelectorAll("button")], i = f.indexOf(document.activeElement);
+    e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+  });
+  // okno złe: bez przeniesienia fokusu, bez Esc, bez aria-modal
+  document.getElementById("dlg-bad-open").addEventListener("click", () => { document.getElementById("dlg-bad").hidden = false; });
+  document.getElementById("dlg-bad-x").addEventListener("click", () => { document.getElementById("dlg-bad").hidden = true; });
+  // zakładki poprawne: strzałki + roving tabindex
+  const tg = [...document.querySelectorAll("#tabs-good [role=tab]")];
+  tg.forEach((t, i) => t.addEventListener("keydown", (e) => {
+    const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!k) return;
+    const n = tg[(i + k + tg.length) % tg.length];
+    tg.forEach((x) => { x.setAttribute("aria-selected", String(x === n)); x.tabIndex = x === n ? 0 : -1; }); n.focus();
+  }));
+  document.querySelectorAll("#tabs-bad [role=tab]").forEach((t) => t.addEventListener("click", () => document.querySelectorAll("#tabs-bad [role=tab]").forEach((x) => x.setAttribute("aria-selected", String(x === t)))));
+  // formularze
+  document.getElementById("form-good").addEventListener("submit", (e) => {
+    e.preventDefault(); const m = document.getElementById("fg-mail");
+    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(m.value)) { m.setAttribute("aria-invalid", "true"); document.getElementById("fg-err").textContent = "Podaj adres e-mail w formacie nazwa@domena.pl"; document.getElementById("fg-sum").textContent = "Formularz zawiera błąd: e-mail."; m.focus(); }
+  });
+  document.getElementById("form-bad").addEventListener("submit", (e) => { e.preventDefault(); const t = document.getElementById("fb-tel"); if (!/^\d{9}$/.test(t.value)) t.style.border = "2px solid #d00"; });
+  document.getElementById("form-srv").addEventListener("submit", (e) => { e.preventDefault(); fetch("/api/zapytanie", { method: "POST", body: new FormData(e.target) }).catch(() => {}); });
+  // pułapka klawiatury: Tab i Shift+Tab przeskakują tylko między dwoma polami, Esc nic nie robi
+  const trap = [...document.querySelectorAll(".trap input")];
+  trap.forEach((t, i) => t.addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventDefault(); trap[(i + 1) % 2].focus(); } }));
   document.getElementById("reactish").__reactProps$fixture = { onClick() {}, children: "Wybierz pakiet" };
   let slide = 0;
   setInterval(() => { slide = (slide + 1) % 3; document.querySelector(".carousel .track").style.transform = `translateX(-${slide * 300}px)`; }, 1500);

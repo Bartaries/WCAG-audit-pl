@@ -232,3 +232,225 @@ export function behaviorPostFindings(s, skips, keys, hasStructure) {
   });
   return F;
 }
+
+// Aktywacja klawiaturą — wyniki testActivation (lib/activation.mjs)
+export function activationFindings(list) {
+  const F = [];
+  const sec = (f) => F.push({ source: "own", section8: true, ...f });
+  const row = (a) => [a.name || "(bez nazwy)", a.why, a.enter && a.enter.what.length ? a.enter.what.join("; ") : "nic", a.space ? (a.space.what.length ? a.space.what.join("; ") : "nic") : "—", a.click ? (a.click.what.length ? a.click.what.join("; ") : "nic") : "—"];
+  const head = ["Element", "Dlaczego sprawdzony", "Enter", "Spacja", "Kliknięcie myszą"];
+  const mo = (list || []).filter((a) => a.verdict === "mouse-only");
+  const none = (list || []).filter((a) => a.verdict === "nothing");
+  if (mo.length) sec({
+    id: "keyboard-activation-fails", kind: "error", severity: "serious",
+    title: `Kliknięcie myszą działa, Enter/Spacja nie — ${mo.length}×`, sc: ["2.1.1"],
+    what: "Skaner ustawił fokus na elemencie i nacisnął Enter (dla przycisków także Spację) — nic się nie stało. Kliknięcie myszą w ten sam element zmieniło stronę (np. rozwinęło treść lub otworzyło okno).",
+    why: "Osoba korzystająca z klawiatury lub czytnika dojdzie do elementu, ale nie uruchomi jego funkcji — treść „więcej informacji” albo menu są dla niej niedostępne.",
+    fix: "Użyj <button> (Enter i Spacja działają same). Przy role=\"button\" na innym elemencie dodaj obsługę keydown dla Enter i Spacji.",
+    table: { head, rows: mo.map(row) },
+    occurrences: mo.map((a) => ({ ...a, note: a.name })),
+  });
+  const hov = (list || []).filter((a) => a.verdict === "hover-only");
+  if (hov.length) sec({
+    id: "hover-only-content", kind: "error", severity: "serious",
+    title: `Treść pojawia się tylko po najechaniu myszą — ${hov.length}×`, sc: ["2.1.1", "1.4.13"],
+    what: "Najechanie kursorem pokazało dodatkową treść (np. dymek), ale ani fokus z klawiatury, ani Enter/Spacja jej nie pokazały.",
+    why: "Użytkownik klawiatury i czytnika nie zobaczy tej informacji. Treść pokazywana po najechaniu musi pojawiać się też po fokusie (i dać się zamknąć Esc).",
+    fix: "Pokazuj dymek także przy :focus-visible / focus (np. .wyzwalacz:hover + .dymek, .wyzwalacz:focus-visible + .dymek) i powiąż go przez aria-describedby.",
+    table: { head: ["Element", "Dlaczego sprawdzony", "Enter", "Spacja", "Najechanie myszą"], rows: hov.map((a) => [a.name || "(bez nazwy)", a.why, "nic", a.space ? "nic" : "—", a.hover.join("; ")]) },
+    occurrences: hov.map((a) => ({ ...a, note: a.name })),
+  });
+  if (none.length) sec({
+    id: "activation-no-effect", kind: "warning", severity: "moderate",
+    title: `Ani klawiatura, ani mysz nie dały widocznego efektu — ${none.length}×`, sc: ["2.1.1", "4.1.2"],
+    what: "Po Enterze, Spacji i kliknięciu nie zmieniła się treść strony, aria-expanded, okna ani fokus.",
+    why: "TO ZALEŻY: element może nie robić nic (martwy przycisk, link „#”) albo działać w sposób, którego skaner nie widzi (np. tylko wysyła dane analityczne, efekt pojawia się później). Sprawdź ręcznie — w inspektorze na żywo przycisk „Testuj Enter / Spację”.",
+    fix: "Jeśli element nie ma funkcji — usuń go albo zamień na zwykły tekst. Jeśli ma — upewnij się, że efekt jest widoczny i ogłaszany (np. aria-expanded, aria-live).",
+    table: { head, rows: none.map(row) },
+    occurrences: none.map((a) => ({ ...a, note: a.name })),
+  });
+  return F;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A1 / A2 — po aktywacji z klawiatury: czy czytnik dowie się o zmianie (4.1.3) i czy aria-expanded mówi prawdę (4.1.2)
+export function activationSrFindings(list) {
+  const F = [];
+  const ok = (list || []).filter((a) => a.verdict === "ok" && a.sr);
+  const silent = ok.filter((a) => !a.sr.announced);
+  const mism = ok.filter((a) => a.sr.mismatch);
+  if (silent.length) F.push({
+    source: "own", section8: true, id: "change-not-announced", kind: "warning", severity: "moderate",
+    title: `Zmiana po naciśnięciu nie jest ogłaszana czytnikowi — ${silent.length}×`, sc: ["4.1.3", "4.1.2"],
+    what: "Po Enterze/Spacji na stronie pojawiła się albo zniknęła treść, ale nie zmienił się żaden stan ARIA (np. aria-expanded), nie było komunikatu w regionie aria-live, fokus się nie przesunął i nie otworzyło się okno.",
+    why: "Osoba niewidoma naciska przycisk i nic nie słyszy — nie wie, czy coś się stało i gdzie szukać nowej treści.",
+    fix: "Dla rozwijanej treści: aria-expanded na przycisku (i aria-controls). Dla komunikatów (dodano do koszyka, wyniki filtrowania): region role=\"status\" / aria-live=\"polite\" z krótkim tekstem. Albo przenieś fokus do nowej treści.",
+    table: { head: ["Element", "Co się stało", "Co usłyszy czytnik"], rows: silent.map((a) => [a.name || "(bez nazwy)", (a.enter.what.length ? a.enter.what : a.space.what).join("; "), "nic"]) },
+    occurrences: silent.map((a) => ({ ...a, note: a.name })),
+  });
+  if (mism.length) F.push({
+    source: "own", section8: true, id: "expanded-state-mismatch", kind: "error", severity: "serious",
+    title: `aria-expanded nie zgadza się z tym, co widać — ${mism.length}×`, sc: ["4.1.2"],
+    what: "Stan „rozwinięty/zwinięty” ogłaszany przez czytnik jest inny niż to, co faktycznie stało się na stronie.",
+    why: "Czytnik mówi „rozwinięty”, a treści nie ma (albo odwrotnie) — użytkownik dostaje fałszywą informację.",
+    fix: "Ustawiaj aria-expanded w tym samym kodzie, który pokazuje/ukrywa treść; aria-controls musi wskazywać id tej treści.",
+    table: { head: ["Element", "Niespójność"], rows: mism.map((a) => [a.name || "(bez nazwy)", a.sr.mismatch]) },
+    occurrences: mism.map((a) => ({ ...a, note: a.sr.mismatch })),
+  });
+  return F;
+}
+
+// A3 — okna dialogowe
+export function dialogFindings(list) {
+  const F = [];
+  const bad = (list || []).filter((d) => d.opened && d.problems && d.problems.length);
+  const hard = bad.filter((d) => !d.focusInside || d.escapes || !d.escCloses || d.focusReturned === false);
+  const soft = bad.filter((d) => !hard.includes(d));
+  const rows = (arr) => arr.map((d) => [d.trigger || "(bez nazwy)", d.name || "(bez nazwy)", d.focusInside ? "tak" : `nie (fokus na: ${d.focusAt || "?"})`,
+    d.escapes ? `nie — ${d.escapes.key} po ${d.escapes.after}× wychodzi na: ${d.escapes.at}` : d.modal || d.bgInert ? "tak" : "— (okno niemodalne)",
+    d.escCloses ? "tak" : d.closedBy ? `nie (zamknięto: ${d.closedBy})` : "nie", d.focusReturned === undefined ? "—" : d.focusReturned ? "tak" : `nie (${d.focusAfter || "?"})`, d.modal || d.bgInert ? "tak" : "nie"]);
+  const head = ["Wyzwalacz", "Okno (nazwa)", "Fokus wszedł do okna", "Tab zostaje w oknie", "Esc zamyka", "Fokus wraca", "Tło wyłączone"];
+  if (hard.length) F.push({
+    source: "own", section8: true, id: "dialog-keyboard", kind: "error", severity: "serious",
+    title: `Okno dialogowe źle obsługuje klawiaturę — ${hard.length}×`, sc: ["2.4.3", "2.1.2", "2.1.1"],
+    what: "Skaner otworzył okno klawiszem Enter/Spacja i sprawdził: czy fokus wchodzi do okna, czy Tab nie wychodzi na stronę pod spodem, czy Esc zamyka okno i czy fokus wraca do przycisku, który je otworzył. " + hard.map((d) => `„${d.trigger}”: ${d.problems.join(", ")}`).join("; ") + ".",
+    why: "Użytkownik klawiatury i czytnika gubi się: słyszy treść strony zamiast okna, nie może okna zamknąć albo po zamknięciu ląduje na początku strony.",
+    fix: "Najprościej: <dialog> otwierany przez showModal() — fokus, Esc i tło są obsługiwane przez przeglądarkę. W oknie własnym: fokus na pierwszym elemencie (lub nagłówku) okna, pętla Tab w oknie, Esc zamyka, po zamknięciu focus() na wyzwalaczu.",
+    table: { head, rows: rows(hard) }, occurrences: hard.map((d) => ({ ...d, note: d.problems.join(", ") })),
+  });
+  if (soft.length) F.push({
+    source: "own", section8: true, id: "dialog-semantics", kind: "warning", severity: "moderate",
+    title: `Okno dialogowe: tło nie jest wyłączone albo okno nie ma nazwy — ${soft.length}×`, sc: ["4.1.2", "1.3.1"],
+    what: soft.map((d) => `„${d.trigger}”: ${d.problems.join(", ")}`).join("; ") + ".",
+    why: "Bez aria-modal / inert czytnik w trybie przeglądania czyta stronę pod oknem; okno bez nazwy jest ogłaszane jako „okno dialogowe” bez treści.",
+    fix: "Dodaj aria-modal=\"true\" (albo inert na reszcie strony) i aria-labelledby wskazujące nagłówek okna.",
+    table: { head, rows: rows(soft) }, occurrences: soft.map((d) => ({ ...d, note: d.problems.join(", ") })),
+  });
+  return F;
+}
+
+// C10 — widżety złożone
+export function widgetFindings(list) {
+  const F = [];
+  const noArrows = (list || []).filter((w) => !w.error && !w.arrows);
+  const stops = (list || []).filter((w) => w.multiStops && w.arrows);
+  const ROLE = { tablist: "zakładki (tablist)", menu: "menu", menubar: "pasek menu", listbox: "lista wyboru (listbox)", radiogroup: "grupa opcji (radiogroup)", tree: "drzewo (tree)", combobox: "pole z listą (combobox)" };
+  if (noArrows.length) F.push({
+    source: "own", section8: true, id: "widget-arrow-keys", kind: "error", severity: "serious",
+    title: `Strzałki nie działają w widżecie — ${noArrows.length}×`, sc: ["2.1.1", "4.1.2"],
+    what: "Element ogłasza się czytnikowi jako zakładki / menu / lista / grupa opcji, ale strzałki nie przenoszą fokusu ani zaznaczenia.",
+    why: "Rola ARIA obiecuje obsługę strzałkami (czytnik nawet o tym informuje) — użytkownik naciska strzałki i nic się nie dzieje; często jedyną drogą zostaje mysz.",
+    fix: "Zaimplementuj klawiaturę wg wzorca ARIA APG: strzałki zmieniają aktywny element (roving tabindex: aktywny tabindex=0, pozostałe -1, albo aria-activedescendant), Home/End — pierwszy/ostatni. Jeśli tego nie potrzebujesz — usuń rolę i użyj zwykłych przycisków/linków.",
+    table: { head: ["Widżet", "Nazwa", "Elementów", "Sprawdzone klawisze"], rows: noArrows.map((w) => [ROLE[w.role] || w.role, w.name || "(bez nazwy)", String(w.items || "—"), (w.tried || []).map((t) => t.key).join(", ")]) },
+    occurrences: noArrows.map((w) => ({ ...w, note: `${ROLE[w.role] || w.role}: strzałki nie działają` })),
+  });
+  if (stops.length) F.push({
+    source: "own", section8: true, id: "widget-tab-stops", kind: "warning", severity: "minor",
+    title: `Zakładki: każda karta jest osobnym przystankiem Tab — ${stops.length}×`, sc: ["2.4.3"],
+    what: "W grupie zakładek do każdej karty dochodzi się klawiszem Tab, choć strzałki też działają.",
+    why: "Wzorzec zakładek zakłada jeden przystanek Tab na całą grupę — kolejne karty wybiera się strzałkami. Wiele przystanków wydłuża nawigację i jest niezgodne z tym, co zapowiada czytnik.",
+    fix: "Roving tabindex: aktywna karta tabindex=\"0\", pozostałe tabindex=\"-1\".",
+    table: { head: ["Nazwa", "Kart", "Przystanków Tab"], rows: stops.map((w) => [w.name || "(bez nazwy)", String(w.items), String(w.tabStops)]) },
+    occurrences: stops.map((w) => ({ ...w, note: `${w.tabStops} przystanków Tab` })),
+  });
+  return F;
+}
+
+// D11 — dźwięk odtwarzany automatycznie
+export function audioFindings(list) {
+  const F = [];
+  const all = list || [];
+  if (!all.length) return F;
+  const noCtrl = all.filter((a) => !a.control);
+  const rows = all.map((a) => [a.kind, a.src || "—", a.loop ? "w pętli" : a.duration ? `${a.duration} s` : "?", a.played !== null ? `${a.played} s` : "—", a.control || "brak"]);
+  F.push({
+    source: "own", section8: true, id: "audio-autoplay", kind: noCtrl.length ? "error" : "warning", severity: noCtrl.length ? "serious" : "minor",
+    title: noCtrl.length ? `Dźwięk gra automatycznie i nie da się go zatrzymać — ${noCtrl.length}×` : `Dźwięk gra automatycznie (jest sposób zatrzymania) — ${all.length}×`,
+    sc: ["1.4.2"],
+    what: "Po wejściu na stronę, bez żadnej akcji użytkownika, odtwarzany jest dźwięk dłuższy niż 3 sekundy. (Skaner zezwala na automatyczne odtwarzanie — tak jak przeglądarka u kogoś, kto już odwiedzał stronę.)",
+    why: "Dźwięk strony zagłusza czytnik ekranu — użytkownik niewidomy nie słyszy, co czytnik mówi, więc nie może znaleźć przycisku wyłączenia.",
+    fix: "Nie odtwarzaj dźwięku automatycznie. Jeśli musisz — maksymalnie 3 s albo widoczny na początku strony przycisk pauzy/wyciszenia (osiągalny jako jeden z pierwszych elementów klawiszem Tab).",
+    table: { head: ["Źródło", "Plik", "Długość", "Grało już", "Sposób zatrzymania"], rows },
+    occurrences: all.filter((a) => a.ref).map((a) => ({ ...a, note: a.control || "brak sposobu zatrzymania" })),
+  });
+  return F;
+}
+
+// B5 — błędy w formularzach
+export function formFindings(list) {
+  const F = [];
+  const all = (list || []).filter((f) => !f.skipped && !f.error);
+  const by = (v) => all.filter((f) => f.verdict === v);
+  const row = (f) => [f.name || f.button || "(formularz)", f.errLines && f.errLines.length ? f.errLines.slice(0, 2).join(" · ") : "—", `${f.ariaInvalid || 0}`, `${f.linked || 0}`, f.live && f.live.length ? `„${f.live[0]}”` : f.focusField ? "fokus na błędzie" : "nie", (f.blocked || []).slice(0, 2).join(", ") || "—"];
+  const head = ["Formularz", "Komunikaty, które się pojawiły", "Pola z aria-invalid", "Komunikaty powiązane z polem", "Ogłoszone", "Zablokowane wysłanie"];
+  const note = "Test wysłał formularz z pustymi/błędnymi polami przy zablokowanej sieci — żadne dane nie opuściły przeglądarki.";
+  if (by("color-only").length) F.push({
+    source: "own", section8: true, id: "form-error-not-identified", kind: "error", severity: "serious",
+    title: `Błędy formularza oznaczone tylko kolorem — ${by("color-only").length}×`, sc: ["3.3.1", "1.4.1"],
+    what: `${note} Pola zmieniły wygląd (np. czerwona ramka), ale nie pojawił się żaden tekst błędu ani aria-invalid.`,
+    why: "Osoba niewidoma i osoba nierozróżniająca kolorów nie dowie się, które pole jest błędne i dlaczego.",
+    fix: "Przy błędnym polu: tekst błędu (np. „Podaj adres e-mail w formacie nazwa@domena.pl”), aria-invalid=\"true\" i aria-describedby wskazujące ten tekst.",
+    table: { head, rows: by("color-only").map(row) }, occurrences: by("color-only").map((f) => ({ ...f, note: "tylko kolor" })),
+  });
+  if (by("not-associated").length) F.push({
+    source: "own", section8: true, id: "form-error-not-associated", kind: "warning", severity: "moderate",
+    title: `Komunikat błędu nie jest powiązany z polem — ${by("not-associated").length}×`, sc: ["3.3.1", "1.3.1"],
+    what: `${note} Tekst błędu się pojawił, ale pole nie ma aria-invalid ani aria-describedby/aria-errormessage wskazującego komunikat.`,
+    why: "Czytnik po przejściu do pola nie odczyta, że jest błędne ani co poprawić — użytkownik musi szukać komunikatu na stronie.",
+    fix: "aria-invalid=\"true\" na polu i aria-describedby=\"id-komunikatu\".",
+    table: { head, rows: by("not-associated").map(row) }, occurrences: by("not-associated").map((f) => ({ ...f, note: "komunikat bez powiązania" })),
+  });
+  if (by("not-announced").length) F.push({
+    source: "own", section8: true, id: "form-error-not-announced", kind: "warning", severity: "moderate",
+    title: `Błędy formularza nie są ogłaszane — ${by("not-announced").length}×`, sc: ["4.1.3", "3.3.1"],
+    what: `${note} Komunikaty się pojawiły i są powiązane z polami, ale nie trafiły do regionu aria-live/role=alert, a fokus nie przeszedł do pierwszego błędu.`,
+    why: "Po kliknięciu „Wyślij” użytkownik czytnika nie słyszy nic — nie wie, że wysłanie się nie udało.",
+    fix: "Po nieudanym wysłaniu przenieś fokus do pierwszego błędnego pola albo do podsumowania błędów (z role=\"alert\").",
+    table: { head, rows: by("not-announced").map(row) }, occurrences: by("not-announced").map((f) => ({ ...f, note: "bez ogłoszenia" })),
+  });
+  const rev = [...by("server-only"), ...by("no-reaction")];
+  if (rev.length) F.push({
+    source: "own", section8: true, id: "form-server-only", kind: "warning", severity: "minor",
+    title: `Formularz bez sprawdzania po stronie przeglądarki — do weryfikacji ręcznej — ${rev.length}×`, sc: ["3.3.1", "3.3.3"],
+    what: `${note} Po wysłaniu pustego formularza nie pojawił się żaden komunikat — ${rev.some((f) => f.verdict === "server-only") ? "formularz próbował wysłać dane (zablokowano), więc błędy sprawdza zapewne serwer" : "formularz nie zareagował"}.`,
+    why: "TO ZALEŻY: komunikaty z serwera też mogą być dostępne — sprawdź ręcznie, czy po prawdziwym wysłaniu błędy są opisane tekstem, powiązane z polami i ogłaszane.",
+    fix: "Dodaj walidację w przeglądarce (np. required, type=\"email\") albo upewnij się, że strona z błędami z serwera spełnia 3.3.1.",
+    table: { head, rows: rev.map(row) }, occurrences: rev.map((f) => ({ ...f, note: f.verdict === "server-only" ? "walidacja tylko na serwerze" : "brak reakcji" })),
+  });
+  return F;
+}
+
+// E17 — spójność między podstronami
+export function consistencyFindings(c) {
+  const F = [];
+  if (!c || !c.pages || c.pages.length < 2) return F;
+  if (c.order.length) F.push({
+    source: "own", section8: true, id: "consistent-navigation", kind: "error", severity: "moderate",
+    title: `Nawigacja w innej kolejności na podstronach — ${c.order.length}×`, sc: ["3.2.3"],
+    what: `Porównano: ${c.pages.join(", ")}. Te same linki w powtarzającym się bloku nawigacji występują w innej kolejności.`,
+    why: "Użytkownicy czytnika i powiększenia uczą się położenia elementów — zmiana kolejności między stronami sprawia, że za każdym razem muszą szukać od nowa.",
+    fix: "Ten sam blok nawigacji generuj z jednego szablonu, w tej samej kolejności na każdej stronie (można dodawać elementy, nie przestawiać).",
+    table: { head: ["Blok", "Podstrona", "Kolejność na stronie głównej", "Kolejność na podstronie"], rows: c.order.map((o) => [o.region, o.page, o.main.join(" → "), o.other.join(" → ")]) },
+    occurrences: [],
+  });
+  if (c.names.length) F.push({
+    source: "own", section8: true, id: "consistent-identification", kind: "warning", severity: "minor",
+    title: `Ten sam link ma różne nazwy na podstronach — ${c.names.length}×`, sc: ["3.2.4"],
+    what: `Porównano: ${c.pages.join(", ")}. Link do tego samego adresu w blokach nawigacji ma inną nazwę.`,
+    why: "TO ZALEŻY: 3.2.4 wymaga, by te same funkcje były nazywane spójnie. Drobne różnice (np. „Kontakt” i „Kontakt z nami”) są dopuszczalne, ale inne słowa dla tej samej funkcji mylą.",
+    fix: "Używaj tej samej nazwy dla tego samego celu na wszystkich stronach.",
+    table: { head: ["Adres", "Nazwa na stronie głównej", "Podstrona", "Nazwa na podstronie"], rows: c.names.map((n) => [n.path, n.main, n.page, n.other]) },
+    occurrences: [],
+  });
+  const moved = (c.help || []).filter((h) => h.other);
+  if (moved.length) F.push({
+    source: "own", section8: true, id: "consistent-help", kind: "error", severity: "moderate",
+    title: `Pomoc / kontakt w innym miejscu na podstronach — ${moved.length}×`, sc: ["3.2.6"],
+    what: `Link „${moved[0].main.name}” jest na stronie głównej w bloku „${moved[0].main.region}”, a na części podstron w innym bloku albo w innej kolejności względem pozostałych linków.` + (c.helpNote ? " " + c.helpNote : ""),
+    why: "Osoby, które potrzebują pomocy (np. z niepełnosprawnością poznawczą), szukają jej zawsze w tym samym miejscu.",
+    fix: "Umieść pomoc/kontakt w tym samym bloku i w tej samej kolejności na każdej stronie.",
+    table: { head: ["Podstrona", "Na stronie głównej", "Na podstronie"], rows: moved.map((h) => [h.page, `${h.main.name} — ${h.main.region}`, `${h.other.name} — ${h.other.region}`]) },
+    occurrences: [],
+  });
+  return F;
+}

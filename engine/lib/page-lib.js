@@ -753,7 +753,9 @@ export function pageLib() {
         const impl = implicitRole(el);
         // rola równa domyślnej: zgłasza IBM (aria_role_redundant) — bez reguły własnej
         if (impl && impl !== explicit && explicit !== "none" && explicit !== "presentation" &&
-          (nativelyFocusable(el) || /^H[1-6]$/.test(tag)) && !(tag === "A" && !el.hasAttribute("href"))) {
+          (nativelyFocusable(el) || /^H[1-6]$/.test(tag)) && !(tag === "A" && !el.hasAttribute("href")) &&
+          // <button role="tab|switch|menuitem…"> — wzorce ARIA APG, dozwolone przez ARIA in HTML (zachowanie przycisku pasuje)
+          !(tag === "BUTTON" && /^(tab|switch|menuitem|menuitemcheckbox|menuitemradio)$/.test(explicit))) {
           q.roleConflict.push({ role: explicit, implicit: impl, tag: tag.toLowerCase(), ...describe(el) });
         }
       }
@@ -1307,6 +1309,483 @@ export function pageLib() {
     return { vis, x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
 
+  // ---------------- Aktywacja klawiaturą (Enter/Spacja) a myszą — wspólne dla raportu i inspektora ----------------
+  // Stan strony do porównania przed i po naciśnięciu klawisza: długość widocznego tekstu, aria-expanded, fokus,
+  // widoczne okna dialogowe, widoczność elementów wskazanych przez aria-controls.
+  function actState(ref) {
+    const el = refs.get(ref);
+    const vis = (n) => !!(n && n.isConnected && n.getBoundingClientRect().width > 0 && (!n.checkVisibility || n.checkVisibility({ visibilityProperty: true })));
+    let text = 0;
+    try {
+      text = (document.body ? document.body.innerText : "").length;
+      // elementy, które zmieniają się same (licznik, karuzela) — nie liczą się jako efekt naciśnięcia
+      for (const v of volatile) if (v.isConnected) text -= (v.innerText || "").length;
+    } catch { /* brak */ }
+    const dialogs = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]')].filter(vis).length;
+    const ctl = el ? (el.getAttribute("aria-controls") || "").split(/\s+/).filter(Boolean).map((id) => vis(document.getElementById(id))) : [];
+    const a = deepActive();
+    return {
+      connected: !!(el && el.isConnected), text, dialogs, controls: ctl.join(","),
+      expanded: el ? el.getAttribute("aria-expanded") : null, pressed: el ? el.getAttribute("aria-pressed") : null,
+      active: a && a !== document.body ? reg(a) : null, url: location.href,
+    };
+  }
+  // Elementy zmieniające się bez udziału użytkownika (obserwacja przez ms) — wyłączane z liczenia treści w actState
+  const volatile = new Set();
+  function noiseWatch(ms) {
+    return new Promise((done) => {
+      const mo = new MutationObserver((muts) => {
+        for (const m of muts) {
+          const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+          if (t && !ourNode(t) && t !== document.body && t !== document.documentElement) volatile.add(t);
+        }
+      });
+      mo.observe(document.body, { subtree: true, childList: true, characterData: true });
+      setTimeout(() => { mo.disconnect(); done(volatile.size); }, ms);
+    });
+  }
+  function actFocus(ref) {
+    const el = refs.get(ref);
+    if (!el || !el.isConnected) return false;
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+    el.focus({ preventScroll: true });
+    return deepActive() === el;
+  }
+  function actPoint(ref) {
+    const el = refs.get(ref);
+    if (!el || !el.isConnected) return null;
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+    const r = el.getBoundingClientRect();
+    // punkt, w który kliknięcie naprawdę trafi w element (nie w zasłaniający go baner)
+    let hit = null;
+    for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.1, 0.5], [0.9, 0.5]]) {
+      const x = r.left + r.width * fx, y = r.top + r.height * fy;
+      let t = document.elementFromPoint(x, y);
+      while (t && t.shadowRoot) { const d = t.shadowRoot.elementFromPoint(x, y); if (!d || d === t) break; t = d; }
+      if (t && (t === el || el.contains(t) || (t.getRootNode() !== document && el.contains(t.getRootNode().host)))) return { x, y };
+      if (!hit && t) hit = t;
+    }
+    if (!hit) return { covered: "?" };
+    const box = flatClosest(hit, (n) => n.nodeType === 1 && (isConsentEl(n) || /^(dialog|alertdialog)$/.test(n.getAttribute("role") || ""))) || hit;
+    const lbl = accName(box) || (box.textContent || "").trim().slice(0, 40);
+    return { covered: `<${box.tagName.toLowerCase()}${box.id ? "#" + box.id : ""}>${lbl ? " „" + lbl.slice(0, 50) + "”" : ""}${isConsentEl(box) ? " (baner cookies)" : ""}` };
+  }
+  // Kandydaci do automatycznego testu w raporcie: wyzwalacze, które nie wysyłają formularzy i nie prowadzą na inne strony
+  const ACT_NAME_RE = /więcej|wiecej|rozwiń|rozwin|pokaż|pokaz|kliknij|szczegół|szczegol|dowiedz|otwórz|otworz|menu|more|show|expand|details|toggle|open/i;
+  function activationCandidates(max) {
+    setup();
+    const out = [];
+    try {
+      const here = location.origin + location.pathname;
+      walkFlat(document.body || document.documentElement, (el) => {
+        if (out.length >= max || isConsentEl(el) || el.hasAttribute("data-wa-shot")) return;
+        const role = getRole(el);
+        if (role !== "button" && role !== "link" && role !== "menuitem") return; // karty (tab) — osobny test strzałek
+        if (!isTabbable(el) || !srVisible(el) || !onScreen(el) || el.disabled) return;
+        const tag = el.tagName;
+        if (tag === "BUTTON" && (el.type || "submit") === "submit" && el.form) return; // wysłałby formularz
+        if (tag === "INPUT") return;
+        let why = null;
+        if (el.hasAttribute("aria-expanded") || el.hasAttribute("aria-controls") || el.hasAttribute("aria-haspopup")) why = "wyzwalacz (aria-expanded/controls/haspopup)";
+        else if (tag !== "BUTTON" && tag !== "A" && role === "button") why = 'role="button" na elemencie innym niż przycisk';
+        if (tag === "A") {
+          const raw = (el.getAttribute("href") || "").trim();
+          let sameDoc = raw === "" || raw === "#" || /^javascript:/i.test(raw);
+          try { const u = new URL(el.href, location.href); if (raw.startsWith("#") || (u.origin + u.pathname === here && u.hash)) sameDoc = true; } catch { /* zły adres */ }
+          if (!sameDoc) return; // prawdziwy link na inną stronę — nie klikamy
+          if (raw.startsWith("#") && raw.length > 1 && document.getElementById(decodeURIComponent(raw.slice(1))) && !why) return; // zwykła kotwica
+          why = why || "link wywołujący akcję na tej stronie";
+        } else if (!why && tag === "BUTTON") why = "przycisk";
+        const name = accName(el);
+        if (SKIP_RE.test(name)) return; // linki „przejdź do treści” mają osobny test (2.4.1)
+        if (!why && ACT_NAME_RE.test(name)) why = "nazwa zapowiada akcję";
+        if (!why) return;
+        out.push({ ref: reg(el), why, name, role, ...describe(el) });
+      }, (n) => n.nodeType === 1 && (n.tagName === "SCRIPT" || n.tagName === "STYLE"));
+    } finally { teardown(); }
+    return out;
+  }
+
+  const visEl = (n) => !!(n && n.isConnected && n.getBoundingClientRect().width > 0 && (!n.checkVisibility || n.checkVisibility({ visibilityProperty: true })));
+  const ourNode = (n) => !!flatClosest(n.nodeType === 1 ? n : n.parentElement || document.body, (e) => e.nodeType === 1 && e.hasAttribute("data-wa-shot"));
+
+  // ---------------- Obserwator „co ogłosi czytnik”: regiony aria-live / role=status|alert|log, ruch fokusu ----------------
+  let annObs = null, annLog = [], annFocus = null;
+  function liveOf(n) {
+    for (let e = n.nodeType === 1 ? n : n.parentElement; e; e = flatParent(e)) {
+      if (e.nodeType !== 1) continue;
+      const l = e.getAttribute("aria-live");
+      if (l === "off") return null;
+      if (l === "polite" || l === "assertive") return { el: e, pol: l };
+      const r = e.getAttribute("role");
+      if (r === "alert" || r === "alertdialog") return { el: e, pol: "assertive" };
+      if (r === "status" || r === "log" || e.tagName === "OUTPUT") return { el: e, pol: "polite" };
+    }
+    return null;
+  }
+  function announceStart() {
+    announceStop();
+    annLog = [];
+    annFocus = () => { const a = deepActive(); annLog.push({ type: "focus", ref: a && a !== document.body ? reg(a) : null }); };
+    document.addEventListener("focusin", annFocus, true);
+    annObs = new MutationObserver((muts) => {
+      for (const m of muts) {
+        const nodes = m.type === "childList" ? [...m.addedNodes] : [m.target];
+        for (const n of nodes) {
+          if (ourNode(n)) continue;
+          const lr = liveOf(n);
+          if (!lr) continue;
+          const txt = norm(n.nodeType === 3 ? n.data : n.textContent);
+          if (txt) annLog.push({ type: "live", pol: lr.pol, text: txt.slice(0, 160), hidden: !visEl(lr.el) && !srVisible(lr.el) });
+        }
+      }
+    });
+    if (document.body) annObs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "style", "class", "aria-hidden"] });
+    return true;
+  }
+  function announceStop() {
+    if (annObs) { annObs.disconnect(); annObs = null; }
+    if (annFocus) { document.removeEventListener("focusin", annFocus, true); annFocus = null; }
+    const out = annLog; annLog = [];
+    return out;
+  }
+  function activeRef() { const a = deepActive(); return a && a !== document.body ? reg(a) : null; }
+  function refEl2(ref) { return refs.get(ref) || null; }
+
+  // ---------------- Okna dialogowe ----------------
+  const DIALOG_SEL = '[role="dialog"],[role="alertdialog"],dialog[open],[aria-modal="true"]';
+  function dialogList() { return [...document.querySelectorAll(DIALOG_SEL)].filter((d) => visEl(d) && !isConsentEl(d) && !flatClosest(d, isConsentEl)).map((d) => reg(d)); }
+  function dialogInfo(ref, triggerRef) {
+    const d = refs.get(ref);
+    if (!d) return null;
+    const a = deepActive();
+    const modal = d.getAttribute("aria-modal") === "true" || (d.tagName === "DIALOG" && d.matches(":modal"));
+    // tło niedostępne: aria-modal / :modal albo rodzeństwo przodków z inert / aria-hidden="true"
+    let bgInert = modal;
+    if (!bgInert) {
+      let blocked = 0, total = 0;
+      for (let n = d; n && n !== document.body; n = n.parentElement) {
+        for (const s of n.parentElement ? n.parentElement.children : []) {
+          if (s === n || s.tagName === "SCRIPT" || s.tagName === "STYLE" || s.hasAttribute("data-wa-shot")) continue;
+          total++;
+          if (s.inert || s.getAttribute("aria-hidden") === "true") blocked++;
+        }
+      }
+      bgInert = total > 0 && blocked === total;
+    }
+    const focusables = [...d.querySelectorAll(FOCUSABLE_SEL)].filter((e) => !e.disabled && visEl(e)).length;
+    return {
+      open: visEl(d), modal, bgInert, name: accName(d), focusables, focusInside: !!(a && (a === d || flatContains(d, a))),
+      focusOnTrigger: !!(triggerRef && a && (a === refs.get(triggerRef) || flatContains(refs.get(triggerRef), a))),
+      activeDesc: a && a !== document.body ? describeEl(a) : null, ...describe(d),
+    };
+  }
+  function focusInside(ref) { const d = refs.get(ref); const a = deepActive(); return !!(d && a && (a === d || flatContains(d, a))); }
+  // Zamknij okno przyciskiem „Zamknij/×/Anuluj” (gdy Esc nie działa) — żeby kolejne testy nie trafiały w zasłoniętą stronę
+  const CLOSE_RE = /^(zamknij|close|anuluj|cancel|×|x|✕|ok|rozumiem)\b/i;
+  function dialogClose(ref) {
+    const d = refs.get(ref);
+    if (!d || !visEl(d)) return true;
+    const btn = [...d.querySelectorAll('button,[role="button"],a')].find((b) => visEl(b) && CLOSE_RE.test(accName(b) || b.textContent || ""));
+    if (btn) btn.click();
+    else if (d.tagName === "DIALOG" && d.open) d.close();
+    return !visEl(d);
+  }
+
+  // ---------------- Widżety złożone: strzałki wg wzorców ARIA APG ----------------
+  const WIDGETS = { tablist: '[role="tab"]', menu: '[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]', menubar: '[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]',
+    listbox: '[role="option"]', radiogroup: '[role="radio"]', tree: '[role="treeitem"]' };
+  function widgetItems(c) {
+    const role = c.getAttribute("role");
+    const own = [...c.querySelectorAll(WIDGETS[role] || "x")].filter((i) => {
+      const host = i.parentElement && i.parentElement.closest('[role="tablist"],[role="menu"],[role="menubar"],[role="listbox"],[role="radiogroup"],[role="tree"]');
+      return host === c && visEl(i);
+    });
+    return own;
+  }
+  function widgetCandidates(max) {
+    setup();
+    const out = [];
+    try {
+      for (const c of document.querySelectorAll(Object.keys(WIDGETS).map((r) => `[role="${r}"]`).join(",") + ',[role="combobox"]')) {
+        if (out.length >= max) break;
+        if (!visEl(c) || !srVisible(c) || isConsentEl(c) || flatClosest(c, isConsentEl)) continue;
+        const role = c.getAttribute("role");
+        if (role === "combobox") {
+          if (c.tagName === "SELECT") continue;
+          out.push({ ref: reg(c), role, items: 0, name: accName(c), ...describe(c) });
+          continue;
+        }
+        const items = widgetItems(c);
+        if (items.length < 2) continue;
+        if (items.every((i) => i.tagName === "INPUT")) continue; // natywne radio — strzałki działają same
+        const tabStops = items.filter((i) => isTabbable(i)).length;
+        out.push({ ref: reg(c), role, items: items.length, tabStops, orientation: c.getAttribute("aria-orientation"), name: accName(c), ...describe(c) });
+      }
+    } finally { teardown(); }
+    return out;
+  }
+  function widgetState(ref) {
+    const c = refs.get(ref);
+    if (!c) return null;
+    const a = deepActive();
+    if (c.getAttribute("role") === "combobox") {
+      return { active: a === c || flatContains(c, a) ? 0 : -1, desc: c.getAttribute("aria-activedescendant") || "", expanded: c.getAttribute("aria-expanded"), selected: "" };
+    }
+    const items = widgetItems(c);
+    return {
+      active: items.findIndex((i) => i === a || flatContains(i, a)),
+      desc: (c.getAttribute("aria-activedescendant") || "") + "|" + ((a && a.getAttribute && a.getAttribute("aria-activedescendant")) || ""),
+      selected: items.map((i) => (i.getAttribute("aria-selected") === "true" || i.getAttribute("aria-checked") === "true" ? 1 : 0)).join(""),
+      expanded: null,
+    };
+  }
+  function widgetFocus(ref) {
+    const c = refs.get(ref);
+    if (!c) return false;
+    c.scrollIntoView({ block: "center", behavior: "instant" });
+    if (c.getAttribute("role") === "combobox") { c.focus({ preventScroll: true }); return deepActive() === c; }
+    const items = widgetItems(c);
+    const pick = items.find((i) => i.getAttribute("aria-selected") === "true" || i.getAttribute("aria-checked") === "true") || items.find((i) => isTabbable(i)) || items[0];
+    for (const t of [pick, c]) {
+      if (!t) continue;
+      t.focus({ preventScroll: true });
+      const a = deepActive();
+      if (a === t || flatContains(t, a)) return true;
+    }
+    return false;
+  }
+
+  // ---------------- 1.4.2 — dźwięk odtwarzany automatycznie ----------------
+  // tylko przyciski wyraźnie dotyczące dźwięku — „Zatrzymaj” karuzeli to nie jest sposób na wyciszenie
+  const SOUND_CTRL_RE = /wycisz|wyłącz dźwięk|włącz dźwięk|dźwięk|głośn|muzyk|audio|mute|unmute|sound|volume|music/i;
+  function audioScan() {
+    const out = [];
+    for (const m of document.querySelectorAll("audio, video")) {
+      if (m.paused || m.muted || m.volume === 0 || m.currentTime <= 0) continue;
+      const long = m.loop || !isFinite(m.duration) || m.duration > 3;
+      if (!long) continue;
+      let ctrl = m.controls && visEl(m) ? "natywne kontrolki" : null;
+      if (!ctrl && visEl(m)) { // przycisk pauzy przy widocznym odtwarzaczu (np. wideo w tle z własnymi kontrolkami)
+        const near = pauseControlNear(m);
+        if (near) ctrl = near;
+      }
+      if (!ctrl) {
+        const any = [...document.querySelectorAll('button,[role="button"],a,input[type="range"]')].find((b) => visEl(b) && SOUND_CTRL_RE.test(accName(b) || b.getAttribute("title") || ""));
+        if (any) ctrl = `przycisk „${accName(any) || any.getAttribute("title")}” na stronie`;
+      }
+      out.push({ kind: m.tagName.toLowerCase(), src: (m.currentSrc || m.src || "").split("/").pop().slice(0, 60), loop: m.loop, duration: isFinite(m.duration) ? Math.round(m.duration) : null, played: Math.round(m.currentTime), control: ctrl, ...describe(m) });
+    }
+    const ctxs = (window.__waAudioCtx || []).filter((c) => c.state === "running");
+    if (ctxs.length) out.push({ kind: "Web Audio", src: "", loop: false, duration: null, played: null, control: null, snippet: "AudioContext (dźwięk z JavaScript)", selector: "", ref: null, webaudio: true });
+    return out;
+  }
+
+  // ---------------- 3.2.3 / 3.2.4 / 3.2.6 — „podpis” strony do porównania z podstronami ----------------
+  const HELP_RE = /\b(pomoc|kontakt|contact|help|faq|czat|chat|obsługa klienta|centrum pomocy|infolinia|support)\b/i;
+  function siteSignature() {
+    setup();
+    try {
+      const pathOf = (a) => { try { const u = new URL(a.href, location.href); return u.origin === location.origin ? u.pathname.replace(/\/+$/, "") || "/" : u.href; } catch { return ""; } };
+      const regions = [];
+      const seen = new Set();
+      const sel = 'nav,[role="navigation"],header,[role="banner"],footer,[role="contentinfo"]';
+      for (const r of document.querySelectorAll(sel)) {
+        if (!visEl(r) || isConsentEl(r) || flatClosest(r, isConsentEl)) continue;
+        const kind = getRole(r) === "navigation" || r.tagName === "NAV" ? "nawigacja" : r.tagName === "HEADER" || r.getAttribute("role") === "banner" ? "nagłówek" : "stopka";
+        if ((kind === "nagłówek" || kind === "stopka") && r.closest("main,article,section,aside") ) continue; // nagłówek artykułu — nie powtarzalny blok
+        const links = [];
+        for (const a of r.querySelectorAll("a[href]")) {
+          if (!visEl(a) || seen.has(a)) continue;
+          if (kind !== "nawigacja" && a.closest('nav,[role="navigation"]') && a.closest('nav,[role="navigation"]') !== r) continue; // policzone w nawigacji
+          seen.add(a);
+          links.push({ name: accName(a).slice(0, 80), path: pathOf(a) });
+          if (links.length >= 80) break;
+        }
+        if (!links.length) continue;
+        const label = accName(r) || r.getAttribute("aria-label") || "";
+        regions.push({ kind, label, key: `${kind}${label ? " „" + label + "”" : ""}`, links });
+      }
+      // pomoc: pierwszy link/przycisk o „pomocowej” nazwie (w całym dokumencie), z regionem i pozycją
+      let help = null;
+      // najpierw w powtarzalnych blokach (nawigacja, nagłówek, stopka), potem w całym dokumencie
+      const inRegions = [...document.querySelectorAll('nav a[href],[role="navigation"] a[href],header a[href],footer a[href],[role="banner"] a[href],[role="contentinfo"] a[href],header button,footer button')];
+      for (const el of [...inRegions, ...document.querySelectorAll('a[href],button,[role="button"]')]) {
+        if (!visEl(el) || isConsentEl(el) || flatClosest(el, isConsentEl)) continue;
+        const name = accName(el);
+        if (!name || !HELP_RE.test(name)) continue;
+        const reg0 = regions.find((r) => r.links.some((l) => el.tagName === "A" && l.path === pathOf(el) && l.name === name.slice(0, 80)));
+        const box = el.closest('header,footer,nav,[role="banner"],[role="contentinfo"],[role="navigation"],main,aside');
+        help = { name: name.slice(0, 80), path: el.tagName === "A" ? pathOf(el) : "", region: reg0 ? reg0.key : box ? (getRole(box) || box.tagName.toLowerCase()) : "treść strony",
+          index: reg0 ? reg0.links.findIndex((l) => l.name === name.slice(0, 80)) : -1 };
+        break;
+      }
+      const search = !!document.querySelector('[role="search"],input[type="search"]');
+      return { url: location.href, title: document.title, regions, help, search };
+    } finally { teardown(); }
+  }
+
+  // ---------------- 3.3.1 / 3.3.3 — formularze: wysyłka z błędami (sieć blokowana po stronie Node) ----------------
+  const TEXTY = (f) => (f.tagName === "TEXTAREA") || (f.tagName === "INPUT" && !/^(hidden|submit|button|image|reset|checkbox|radio|file|range|color)$/i.test(f.type || "text"));
+  const PAY_RE = /card|karta|cvv|cvc|iban|blik|ccnum|cc-|numer konta|expiry|exp-?date/i;
+  const formFields = (form) => [...form.elements].filter((f) => (f.tagName === "INPUT" || f.tagName === "TEXTAREA" || f.tagName === "SELECT") && !f.disabled && f.type !== "hidden");
+  function formSubmitBtn(form) {
+    return [...form.elements].find((b) => ((b.tagName === "BUTTON" && (b.getAttribute("type") || "submit").toLowerCase() === "submit") || (b.tagName === "INPUT" && /^(submit|image)$/i.test(b.type))) && visEl(b) && !b.disabled) || null;
+  }
+  function formCandidates(max) {
+    setup();
+    const out = [];
+    try {
+      for (const form of document.querySelectorAll("form")) {
+        if (out.length >= max) break;
+        if (!visEl(form) || isConsentEl(form) || flatClosest(form, isConsentEl)) continue;
+        const fields = formFields(form).filter((f) => visEl(f));
+        const texty = fields.filter(TEXTY);
+        if (!texty.length) continue;
+        const btn = formSubmitBtn(form);
+        if (!btn) continue;
+        const blob = fields.map((f) => `${f.name} ${f.id} ${f.getAttribute("autocomplete") || ""} ${f.getAttribute("placeholder") || ""}`).join(" ");
+        if (PAY_RE.test(blob)) continue; // płatności — nie dotykamy
+        if (form.getAttribute("role") === "search" || form.closest('[role="search"]') || (texty.length === 1 && (texty[0].type === "search" || /^(q|s|query|search|szukaj)$/i.test(texty[0].name)))) continue;
+        out.push({ ref: reg(form), submitRef: reg(btn), fields: fields.length, name: accName(form) || accName(btn), button: accName(btn), ...describe(form) });
+      }
+    } finally { teardown(); }
+    return out;
+  }
+  const formSaved = new WeakMap();
+  const setVal = (f, v) => {
+    const proto = f.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : f.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const d = Object.getOwnPropertyDescriptor(proto, "value");
+    if (d && d.set) d.set.call(f, v); else f.value = v;
+    f.dispatchEvent(new Event("input", { bubbles: true }));
+    f.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const errLooks = (f) => { const cs = getComputedStyle(f); return `${cs.borderTopColor}|${cs.outlineColor}|${cs.outlineStyle}|${cs.backgroundColor}|${cs.boxShadow}`; };
+  const ERR_RE = /błąd|błęd|wymagan|nieprawidłow|niepoprawn|uzupełnij|podaj|wpisz|wprowadź|musi|niewłaściw|required|invalid|error|please|enter a/i;
+  const blockLines = (root) => new Set(norm(root.innerText || "").length ? (root.innerText || "").split("\n").map(norm).filter(Boolean) : []);
+  function formPrepare(ref) {
+    const form = refs.get(ref);
+    if (!form) return null;
+    const fields = formFields(form);
+    formSaved.set(form, fields.map((f) => [f, f.value, f.checked]));
+    const touched = [];
+    for (const f of fields) {
+      if (!TEXTY(f) || !visEl(f)) continue;
+      const t = (f.type || "").toLowerCase();
+      if (t === "email") setVal(f, "abc");
+      else if (t === "tel") setVal(f, "abc");
+      else setVal(f, "");
+      touched.push(reg(f));
+    }
+    const scope = form.parentElement || form;
+    form.__waBefore = { lines: blockLines(scope), looks: fields.map(errLooks), invalid: fields.map((f) => f.getAttribute("aria-invalid")) };
+    return { touched, scopeLines: form.__waBefore.lines.size };
+  }
+  function formSubmit(ref, submitRef) {
+    const form = refs.get(ref), btn = refs.get(submitRef);
+    if (!form) return false;
+    if (btn) { btn.focus({ preventScroll: true }); btn.click(); } else if (form.requestSubmit) form.requestSubmit();
+    return true;
+  }
+  function formResult(ref) {
+    const form = refs.get(ref);
+    if (!form || !form.isConnected) return { gone: true };
+    const fields = formFields(form);
+    const b = form.__waBefore || { lines: new Set(), looks: [], invalid: [] };
+    const scope = form.parentElement || form;
+    const newLines = [...blockLines(scope)].filter((l) => !b.lines.has(l));
+    const errLines = newLines.filter((l) => ERR_RE.test(l) && l.length < 200);
+    const idText = (f, attr) => (f.getAttribute(attr) || "").split(/\s+/).filter(Boolean).map((id) => { const e = document.getElementById(id); return e ? norm(e.textContent) : ""; }).join(" ");
+    const per = fields.map((f, i) => {
+      const native = f.willValidate && !form.noValidate && f.validity && !f.validity.valid ? f.validationMessage : "";
+      const desc = `${idText(f, "aria-describedby")} ${idText(f, "aria-errormessage")}`.trim();
+      return {
+        name: accName(f) || f.name || f.id || f.type, invalid: f.getAttribute("aria-invalid") === "true" && b.invalid[i] !== "true",
+        native, desc, looks: errLooks(f) !== b.looks[i], linked: !!(desc && (ERR_RE.test(desc) || errLines.some((l) => desc.includes(l) || l.includes(desc)))), ref: reg(f),
+      };
+    });
+    const a = deepActive();
+    return {
+      errLines: errLines.slice(0, 8), newLines: newLines.length,
+      nativeInvalid: per.filter((p) => p.native).length, ariaInvalid: per.filter((p) => p.invalid).length,
+      linked: per.filter((p) => p.linked).length, colorOnly: per.filter((p) => p.looks && !p.invalid && !p.linked && !p.native).length,
+      focusField: !!(a && (fields.includes(a) || (a !== document.body && flatContains(form.parentElement || form, a) && ERR_RE.test(norm(a.textContent))))),
+      fields: per.filter((p) => p.native || p.invalid || p.looks || p.linked).slice(0, 10).map((p) => ({ name: p.name, native: p.native, invalid: p.invalid, linked: p.linked, looks: p.looks })),
+    };
+  }
+  function formRestore(ref) {
+    const form = refs.get(ref);
+    const saved = form && formSaved.get(form);
+    if (!saved) return false;
+    for (const [f, v, c] of saved) { try { if (f.type === "checkbox" || f.type === "radio") f.checked = c; else setVal(f, v); } catch { /* pole zniknęło */ } }
+    return true;
+  }
+  const hasServiceWorker = () => !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+
+  // ---------------- Inspektor interaktywny (engine/inspect.mjs) — pełny opis jednego elementu ----------------
+  function xpathOf(el) {
+    const parts = [];
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      let i = 1;
+      for (let s = n.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === n.tagName) i++;
+      parts.unshift(`${n.tagName.toLowerCase()}[${i}]`);
+      if (!n.parentElement && n.getRootNode() instanceof ShadowRoot) { parts.unshift("#shadow-root"); break; }
+    }
+    return "/" + parts.join("/");
+  }
+  function inspectEl(ref) {
+    const el = refs.get(ref);
+    if (!el || !el.isConnected) return null;
+    window.__waSel = el; // dla CDP (drzewo dostępności, listenery) po stronie Node
+    setup();
+    try {
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const attrs = [...el.attributes].map((a) => [a.name, a.value]);
+      const root = el.getRootNode();
+      const byId = (id) => (root.getElementById ? root.getElementById(id) : null) || document.getElementById(id);
+      const idrefs = ["aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-details", "aria-errormessage", "aria-activedescendant", "aria-flowto", "for", "headers", "list"]
+        .filter((a) => el.hasAttribute(a))
+        .map((a) => ({ attr: a, refs: (el.getAttribute(a) || "").trim().split(/\s+/).filter(Boolean).map((id) => {
+          const t = byId(id);
+          return { id, exists: !!t, text: t ? norm(t.textContent).slice(0, 200) : null, hidden: t ? !(t.getBoundingClientRect().width > 0) : null };
+        }) }));
+      let contrast = null;
+      try {
+        const c = ax().commons.color;
+        const fg = c.getForegroundColor(el), bg = c.getBackgroundColor(el, []);
+        if (fg && bg) {
+          const px = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
+          const large = px >= 24 || (bold && px >= 18.66);
+          const ratio = Math.round(c.getContrast(bg, fg) * 100) / 100;
+          contrast = { fg: fg.toHexString(), bg: bg.toHexString(), ratio, large, need: large ? 3 : 4.5, pass: ratio >= (large ? 3 : 4.5) };
+        }
+      } catch { /* tło z obrazem/gradientem — nie da się policzyć */ }
+      const lab = (n) => ({ ref: reg(n), label: hostDesc(n), role: getRole(n) || null });
+      const ancestors = [];
+      for (let n = flatParent(el); n && n.nodeType === 1 && ancestors.length < 10; n = flatParent(n)) ancestors.unshift(lab(n));
+      const kidsSrc = el.shadowRoot ? [...el.shadowRoot.children] : [...el.children];
+      const langEl = flatClosest(el, (n) => n.nodeType === 1 && n.hasAttribute("lang"));
+      const pick = ["display", "visibility", "opacity", "position", "z-index", "color", "background-color", "background-image", "font-size", "font-weight",
+        "line-height", "letter-spacing", "outline-style", "outline-width", "outline-color", "box-shadow", "border", "cursor", "overflow", "pointer-events", "content"];
+      let text = "";
+      try { text = norm(el.innerText || "").slice(0, 600); } catch { /* brak */ }
+      return {
+        ref, tag: el.tagName.toLowerCase(), outerHTML: el.outerHTML.slice(0, 300000), outerLen: el.outerHTML.length,
+        selector: selectorOf(el), shadow: shadowPath(el), xpath: xpathOf(el), text,
+        role: getRole(el) || null, roleAttr: el.getAttribute("role"), name: accName(el),
+        sr: srVisible(el), screen: onScreen(el), tabbable: isTabbable(el), tabIndex: el.tabIndex, focused: deepActive() === el,
+        rect: { x: Math.round(r.left), y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height) },
+        styles: pick.map((p) => [p, cs.getPropertyValue(p)]).filter(([p, v]) => (v && v !== "none" && v !== "normal" && v !== "auto") || ["display", "visibility", "opacity", "color", "font-size"].includes(p)),
+        attrs, idrefs, contrast, handlers: frameworkHandlers(el), obscured: obscureInfo(el),
+        lang: langEl ? langEl.getAttribute("lang") : null, inConsent: !!flatClosest(el, (n) => n.nodeType === 1 && isConsentEl(n)),
+        ancestors, children: kidsSrc.slice(0, 40).map(lab), childCount: kidsSrc.length,
+      };
+    } finally {
+      teardown();
+    }
+  }
+
   // ---------------- Kolejność fokusu (prawdziwe naciśnięcia Tab) ----------------
   const focusSeen = new Map();
   function deepActive() {
@@ -1364,6 +1843,10 @@ export function pageLib() {
     reg, describeEl, shotPrep, shotClear, markAll, consentRect,
     behaviorScan, motionWatch, refEl, keyProbeStart, keyState, keyReset, keyProbeStop, skipResult, obscureActive,
     rectOfRef, reflowScan, spacingApply, spacingScan, spacingRemove, controlContrastScan, hoverCandidates, tipVisible,
+    inspectEl, deepActive, actState, actFocus, actPoint, activationCandidates, noiseWatch,
+    announceStart, announceStop, activeRef, refEl2, dialogList, dialogInfo, focusInside, dialogClose,
+    widgetCandidates, widgetState, widgetFocus, audioScan, siteSignature,
+    formCandidates, formPrepare, formSubmit, formResult, formRestore, hasServiceWorker,
     lastButton: null, _consentEls: consentEls,
   };
   return true;
