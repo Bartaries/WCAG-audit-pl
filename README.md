@@ -14,8 +14,8 @@ w prawdziwej przeglądarce, po zamknięciu banera cookies, z klawiatury i przy r
 | **Baner cookies** | wykrywa CMP (np. Didomi, OneTrust, Cookiebot), bada go osobno i zamyka przed audytem strony |
 | **Symulacja czytnika ekranu** | drzewo dostępności Chrome + prawdziwe przejście klawiszem Tab: co i w jakiej kolejności usłyszy użytkownik czytnika (to symulacja, nie NVDA) |
 | **Nadmiarowość i nadużycia ARIA** | `aria-label` powtarzający tekst, słowo roli w nazwie, stan wpisany w nazwę, zbędny `title`, linki „do tej samej strony”, teksty w innym języku (3.1.2) |
-| **Testy zachowania** | zasłonięty fokus (2.4.11), elementy obsługiwane tylko myszą (także React/Vue), ruch bez pauzy (2.2.2), działanie linku „przejdź do treści”, skróty jednoklawiszowe (2.1.4), blokada wklejania hasła (3.3.8), **aktywacja klawiaturą** — czy Enter/Spacja na wyzwalaczach („Kliknij, aby dowiedzieć się więcej”, rozwiń, menu) faktycznie coś pokazują, w porównaniu z kliknięciem i najechaniem myszą (2.1.1, 1.4.13); czy czytnik **dowie się o zmianie** (komunikat `aria-live`, stan ARIA, fokus — 4.1.3) i czy `aria-expanded` zgadza się z widokiem (4.1.2); **okna dialogowe** — fokus wchodzi do okna, Tab nie ucieka, Esc zamyka, fokus wraca (2.4.3, 2.1.2); **pułapka klawiatury** z próbą wyjścia Tab / Esc / Shift+Tab (2.1.2); **strzałki w widżetach** — zakładki, menu, listy (2.1.1); **błędy formularzy** — wysyłka z pustymi/błędnymi polami przy zablokowanej sieci (3.3.1, 4.1.3); **dźwięk odtwarzany automatycznie** (1.4.2); opcjonalnie **spójność z podstronami** — kolejność menu, nazwy linków, położenie pomocy (3.2.3, 3.2.4, 3.2.6); **dane kontaktowe przy Tabie** — numery telefonów, adresy e-mail i kody, które czytnik ogłosi jako sam „link, 601 110 000”: bez kontekstu albo nierozróżnialne między sobą (ten sam nagłówek i region, podział tylko wizualny — tekst wyglądający jak nagłówek) (2.4.4, 1.3.1) |
-| **Testy wizualne** | widoczność fokusu (porównanie pikseli, 2.4.7), szerokość 320/640 px (1.4.10, 1.4.4), odstępy tekstu (1.4.12), kontrast pól formularzy (1.4.11), dymki (1.4.13), zmiana kontekstu przy fokusie (3.2.1) |
+| **Testy zachowania** | **okna, które pojawiają się same** (ankiety, czaty) — skaner je zamyka przed testami i odnotowuje (2.2.4); **rezygnacja ze wskazania** — naciśnięcie myszy, odsunięcie kursora, puszczenie (2.5.2); **kolejność** — skoki Tab wbrew układowi strony i kolejność zmieniona przez CSS (2.4.3, 1.3.2); zasłonięty fokus (2.4.11), elementy obsługiwane tylko myszą (także React/Vue), ruch bez pauzy (2.2.2), działanie linku „przejdź do treści”, skróty jednoklawiszowe (2.1.4), blokada wklejania hasła (3.3.8), **aktywacja klawiaturą** — czy Enter/Spacja na wyzwalaczach („Kliknij, aby dowiedzieć się więcej”, rozwiń, menu) faktycznie coś pokazują, w porównaniu z kliknięciem i najechaniem myszą (2.1.1, 1.4.13); czy czytnik **dowie się o zmianie** (komunikat `aria-live`, stan ARIA, fokus — 4.1.3) i czy `aria-expanded` zgadza się z widokiem (4.1.2); **okna dialogowe** — fokus wchodzi do okna, Tab nie ucieka, Esc zamyka, fokus wraca (2.4.3, 2.1.2); **pułapka klawiatury** z próbą wyjścia Tab / Esc / Shift+Tab (2.1.2); **strzałki w widżetach** — zakładki, menu, listy (2.1.1); **błędy formularzy** — wysyłka z pustymi/błędnymi polami przy zablokowanej sieci (3.3.1, 4.1.3); **dźwięk odtwarzany automatycznie** (1.4.2); opcjonalnie **spójność z podstronami** — kolejność menu, nazwy linków, położenie pomocy (3.2.3, 3.2.4, 3.2.6); **dane kontaktowe przy Tabie** — numery telefonów, adresy e-mail i kody, które czytnik ogłosi jako sam „link, 601 110 000”: bez kontekstu albo nierozróżnialne między sobą (ten sam nagłówek i region, podział tylko wizualny — tekst wyglądający jak nagłówek) (2.4.4, 1.3.1) |
+| **Testy wizualne** | widoczność fokusu (porównanie pikseli, 2.4.7), szerokość 320/640 px (1.4.10, 1.4.4), odstępy tekstu (1.4.12), kontrast pól formularzy (1.4.11), dymki (1.4.13), zmiana kontekstu przy fokusie (3.2.1), **orientacja** — telefon pionowo i poziomo (1.3.4), **tekst w obrazach** — OCR obrazów i teł CSS z porównaniem z tekstem alternatywnym, bez logotypów (1.4.5, 1.1.1) |
 
 Na początku raportu jest sekcja **„Zgodność z WCAG 2.2 — kryterium po kryterium”**: każde kryterium wybranego poziomu
 (AAA zwinięte, informacyjnie) z wynikiem i podstawą (linki do zgłoszeń):
@@ -37,11 +37,16 @@ Wyniki silników są łączone: ten sam problem na tym samym elemencie pojawia s
 
 ## Wymagania
 
+Pełna lista z poleceniami instalacji (Fedora, Debian/Ubuntu, macOS): [`REQUIREMENTS.md`](REQUIREMENTS.md).
+Sprawdzenie jednym poleceniem: `./check_requirements.sh`.
+
 - Linux lub macOS, `bash`, `jq`
 - Node.js 22+
 - Chromium dla Playwright (instalowany niżej)
 - opcjonalnie: rozpakowana wtyczka WAVE — zob. [`engine/vendor/README.md`](engine/vendor/README.md)
   (nie jest częścią repozytorium; bez niej raport nie ma wyników WAVE)
+- opcjonalnie: **Tesseract** z językiem polskim (OCR dla 1.4.5): `sudo dnf install tesseract tesseract-langpack-pol`
+  (Debian/Ubuntu: `sudo apt install tesseract-ocr tesseract-ocr-pol`); bez niego 1.4.5 jest „nie badane”
 
 ## Instalacja
 
@@ -177,7 +182,9 @@ Pozostałe zakładki:
   tryb ciemny, szerokość 640/320 px (≈ 200/400%), odstępy tekstu z WCAG 1.4.12 oraz nakładki na stronie:
   nagłówki, regiony i kolejność Tab (numery i ścieżka).
 - **Skan strony** — axe + WAVE + IBM dla całej strony, z przejściem do każdego elementu, oraz **testy całej strony**:
-  pułapki klawiatury, dźwięk odtwarzany automatycznie (także wpis w Dzienniku po załadowaniu strony) i porównanie z podstronami.
+  pułapki klawiatury, dźwięk odtwarzany automatycznie (także wpis w Dzienniku po załadowaniu strony), porównanie z podstronami,
+  orientacja (telefon pionowo i poziomo), kolejność zmieniona przez CSS i tekst w obrazach (OCR). Dla wybranego elementu:
+  także „rezygnacja ze wskazania” (2.5.2) i OCR obrazu; w Symulacjach — widok telefonu pionowo i poziomo.
 
 Okna układają się obok siebie (strona po lewej, inspektor po prawej). Sprawdzenie działania bez okien: `node engine/inspect.mjs <url> --selftest "<selektor CSS>"`.
 
@@ -192,12 +199,13 @@ cd engine && npm run lint      # ESLint (m.in. niezdefiniowane zmienne)
 Każde zgłoszenie spoza `expected.json` oblewa test — tak wychodzą fałszywe alarmy. Test pilnuje też wyniku każdego kryterium w sekcji zgodności
 (OK / NOK / do weryfikacji / N/D / nie badane) — żadne nie może zmienić stanu po cichu.
 `UPDATE=1 tests/run_tests.sh` zapisuje bieżące wyniki jako oczekiwane (tylko po ręcznym sprawdzeniu różnic).
-Testy wymagają wtyczki WAVE.
+Testy wymagają wtyczki WAVE i programu tesseract z językiem polskim.
 
 ## Struktura
 
 ```text
 wcag_scan.sh              interaktywne uruchomienie
+check_requirements.sh     sprawdzenie wymagań (zob. REQUIREMENTS.md)
 websites.example.json     przykładowa biblioteka stron
 engine/
   wcag_auditor.mjs        przebieg audytu (CLI)

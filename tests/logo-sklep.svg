@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80" viewBox="0 0 240 80">
+  <!-- Logotyp z tekstem — wyjątek w 1.4.5, skaner ma go pominąć -->
+  <rect width="240" height="80" fill="#ffffff"/>
+  <text x="120" y="52" font-family="DejaVu Sans, Arial, sans-serif" font-size="34" font-weight="700" fill="#111111" text-anchor="middle">Sklep Testowy</text>
+</svg>

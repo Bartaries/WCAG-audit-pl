@@ -25,7 +25,9 @@ import { scFromAxeTags } from "./lib/wcag.mjs";
 import { runWave, WAVE_SC, WAVE_PL } from "./lib/engines/wave.mjs";
 import { runIbm, IBM_POTENTIAL_KEEP, IBM_RECOMMEND_KEEP } from "./lib/engines/ibm.mjs";
 import { measureFocus, fixSuggestions } from "./lib/inspector-measure.mjs";
-import { testActivation } from "./lib/activation.mjs";
+import { testActivation, testPointerCancel } from "./lib/activation.mjs";
+import { orientationTest } from "./lib/visual.mjs";
+import { ocrAvailable, ocrImages } from "./lib/ocr.mjs";
 import { testDialog } from "./lib/dialogs.mjs";
 import { testWidgetKeys } from "./lib/widgets.mjs";
 import { testFormErrors } from "./lib/forms.mjs";
@@ -155,7 +157,8 @@ async function collect(ref, kind) {
     if (!el) return {};
     const w = el.closest('[role="tablist"],[role="menu"],[role="menubar"],[role="listbox"],[role="radiogroup"],[role="tree"],[role="combobox"]');
     const f = el.closest("form");
-    return { widget: w ? { ref: window.__wa.reg(w), role: w.getAttribute("role") } : null, form: f ? window.__wa.reg(f) : null };
+    const bg = /url\(/.test(getComputedStyle(el).backgroundImage || "");
+    return { widget: w ? { ref: window.__wa.reg(w), role: w.getAttribute("role") } : null, form: f ? window.__wa.reg(f) : null, image: el.tagName === "IMG" || (el.tagName === "INPUT" && el.type === "image") || bg };
   }, ref).catch(() => ({}));
   const res = { data, speak, listeners, axe, hits, kind, ctx, scanned: !!scan, ...(measured.get(ref) || {}) };
   res.fixes = fixSuggestions(res);
@@ -253,6 +256,10 @@ await ui.exposeBinding("__ui", async (src, cmd, arg) => {
     else if (cmd === "width") {
       sim.width = arg;
       if (!arg) await cdp.send("Emulation.clearDeviceMetricsOverride");
+      else if (arg === "p" || arg === "l") { // telefon pionowo / poziomo (z orientacją ekranu)
+        const [w, h] = arg === "p" ? [390, 844] : [844, 390];
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 0, mobile: true, screenOrientation: { type: arg === "p" ? "portraitPrimary" : "landscapePrimary", angle: arg === "p" ? 0 : 90 } });
+      }
       else {
         const h = await page.evaluate(() => window.innerHeight);
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: arg, height: h, deviceScaleFactor: 0, mobile: false });
@@ -312,6 +319,40 @@ await ui.exposeBinding("__ui", async (src, cmd, arg) => {
       measured.set(ref, { ...(measured.get(ref) || {}), form: r });
       await page.evaluate((x) => window.__waInsp.selectRef(x, false), ref).catch(() => {});
       await select(ref, "test formularza");
+    }
+    else if (cmd === "pointer") {
+      if (!current) return await toUi("setStatus", "Najpierw wybierz element.");
+      const ref = current;
+      await toUi("setStatus", "Naciskam przycisk myszy, odsuwam kursor i puszczam…");
+      const r = await testPointerCancel({ page, context, ref });
+      measured.set(ref, { ...(measured.get(ref) || {}), pointer: r });
+      if (r.nav) await toUi("setStatus", `Element przeniósł na: ${r.nav} — wrócono na stronę, wybierz element ponownie.`);
+      else { await page.evaluate((x) => window.__waInsp.selectRef(x, false), ref).catch(() => {}); await select(ref, "test 2.5.2"); }
+    }
+    else if (cmd === "ocr") {
+      const info = await ocrAvailable();
+      if (!info.ok) { pageTests.ocr = { error: info.reason }; return await toUi("renderPageTests", pageTests); }
+      await toUi("setStatus", "Rozpoznaję tekst w obrazach (OCR)…");
+      let cands = await page.evaluate(() => window.__wa.ocrCandidates(30)).catch(() => []);
+      if (arg === "element" && current) cands = cands.filter((c) => c.ref === current);
+      const res = cands.length ? await ocrImages({ context, cands, langs: info.langs }) : [];
+      if (arg === "element" && current) {
+        measured.set(current, { ...(measured.get(current) || {}), ocr: res[0] || { error: "element nie jest obrazem ani tłem z obrazkiem (albo to logotyp)" } });
+        await select(current, "OCR");
+      } else { pageTests.ocr = { list: res }; await toUi("renderPageTests", pageTests); }
+    }
+    else if (cmd === "orientation") {
+      await toUi("setStatus", "Wyświetlam stronę jak na telefonie: pionowo i poziomo…");
+      await page.evaluate(() => window.__waInsp && window.__waInsp.mute(true)).catch(() => {});
+      try {
+        const vp = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+        pageTests.orientation = await orientationTest({ page, viewport: vp, ensureInjected: async () => {}, restoreViewport: headless });
+      } finally { await page.evaluate(() => window.__waInsp && window.__waInsp.mute(false)).catch(() => {}); }
+      await toUi("renderPageTests", pageTests);
+    }
+    else if (cmd === "order") {
+      pageTests.order = await page.evaluate(() => window.__wa.orderScan(30)).catch(() => []);
+      await toUi("renderPageTests", pageTests);
     }
     else if (cmd === "trap") {
       await toUi("setStatus", "Przechodzę stronę klawiszem Tab i szukam pułapek…");
@@ -411,7 +452,7 @@ if (opts.selftest) {
   // testy dynamiczne na przypadkach ze strony testowej (gdy są)
   const dyn = {};
   const pickRef = (sel) => page.evaluate((x) => { const el = document.querySelector(x); return el ? window.__wa.reg(el) : null; }, sel).catch(() => null);
-  for (const [k, sel, cmd] of [["dialogBad", "#dlg-bad-open", "dialog"], ["dialogGood", "#dlg-good-open", "dialog"], ["widgetBad", "#tabs-bad [role=tab]", "widget"], ["widgetGood", "#tabs-good [role=tab]", "widget"], ["formBad", "#fb-tel", "form"], ["formGood", "#fg-mail", "form"]]) {
+  for (const [k, sel, cmd] of [["dialogBad", "#dlg-bad-open", "dialog"], ["dialogGood", "#dlg-good-open", "dialog"], ["widgetBad", "#tabs-bad [role=tab]", "widget"], ["widgetGood", "#tabs-good [role=tab]", "widget"], ["formBad", "#fb-tel", "form"], ["formGood", "#fg-mail", "form"], ["pointerBad", "#fav-down", "pointer"], ["pointerGood", "#more-ok", "pointer"]]) {
     const r = await pickRef(sel);
     if (!r) continue;
     await page.evaluate((x) => window.__waInsp.selectRef(x, true), r);
@@ -419,7 +460,12 @@ if (opts.selftest) {
     const v = (measured.get(r) || {})[cmd];
     dyn[k] = v ? (cmd === "dialog" ? v.problems : cmd === "widget" ? { arrows: v.arrows, multiStops: v.multiStops } : { verdict: v.verdict, blocked: v.blocked }) : null;
   }
-  await call("audio"); await call("trap");
+  { const r = await pickRef('img[src="baner-promocja.svg"]'); if (r) { await page.evaluate((x) => window.__waInsp.selectRef(x, true), r); await call("ocr", "element"); const v = (measured.get(r) || {}).ocr; dyn.ocrElement = v ? { hasText: v.hasText, text: v.text, altCoverage: v.altCoverage } : null; } }
+  await call("audio"); await call("trap"); await call("orientation"); await call("order"); await call("ocr", "page");
+  dyn.orientation = pageTests.orientation ? pageTests.orientation.verdict : null;
+  dyn.order = (pageTests.order || []).map((c) => `${c.how}: ${c.visual.join(" → ")}`);
+  dyn.ocr = pageTests.ocr ? (pageTests.ocr.error || (pageTests.ocr.list || []).map((r) => `${r.src.split("/").pop()}: ${r.hasText ? r.text : "bez tekstu"}`)) : null;
+  dyn.widthAfter = await page.evaluate(() => window.innerWidth);
   dyn.audio = (pageTests.audio || []).map((a) => `${a.kind} ${a.src} — ${a.control || "brak"}`);
   dyn.trap = pageTests.trap ? { trap: pageTests.trap.trap, how: pageTests.trap.how, steps: pageTests.trap.steps } : null;
   await page.evaluate((r) => window.__waInsp.selectRef(r, true), ref);

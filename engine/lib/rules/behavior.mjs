@@ -454,3 +454,34 @@ export function consistencyFindings(c) {
   });
   return F;
 }
+
+// 2.5.2 — rezygnacja ze wskazania
+export function pointerFindings(list) {
+  const F = [];
+  const bad = (list || []).filter((p) => p.verdict === "down" || p.verdict === "up-outside");
+  if (!bad.length) return F;
+  F.push({
+    source: "own", section8: true, id: "pointer-cancellation", kind: "error", severity: "serious",
+    title: `Akcji nie da się anulować — wykonuje się przy naciśnięciu przycisku myszy — ${bad.length}×`, sc: ["2.5.2"],
+    what: "Skaner nacisnął przycisk myszy na elemencie, odsunął kursor daleko i dopiero tam go puścił. Poprawnie nic nie powinno się stać (tak można się wycofać z przypadkowego kliknięcia), a akcja się wykonała.",
+    why: "Osoby z drżeniem rąk, słabą precyzją ruchu albo używające ekranu dotykowego często trafiają w niewłaściwy element — muszą móc się wycofać, odsuwając palec lub kursor przed puszczeniem.",
+    fix: "Podłącz akcję do zdarzenia click (albo pointerup na tym samym elemencie), nie do mousedown / pointerdown / touchstart. Wyjątek: gdy działanie na naciśnięcie jest niezbędne (np. klawisze pianina) albo da się je cofnąć.",
+    table: { head: ["Element", "Kiedy zadziałało", "Co się stało"], rows: bad.map((p) => [p.name || "(bez nazwy)", p.verdict === "down" ? "już przy naciśnięciu" : "przy puszczeniu poza elementem", (p.verdict === "down" ? p.atDown : p.after).join("; ")]) },
+    occurrences: bad.map((p) => ({ ...p, note: p.verdict === "down" ? "akcja przy naciśnięciu" : "akcja przy puszczeniu poza elementem" })),
+  });
+  return F;
+}
+
+// 2.2.4 — okna, które pojawiły się same w trakcie badania (ankiety, czaty, zapisy na newsletter)
+export function interruptionFindings(list) {
+  if (!list || !list.length) return [];
+  return [{
+    source: "own", section8: true, id: "interruption-popup", kind: "warning", severity: "moderate",
+    title: `Okno pojawiło się samo w trakcie korzystania ze strony — ${list.length}×`, sc: ["2.2.4"],
+    what: "W czasie badania, bez działania użytkownika, otworzyło się okno (np. ankieta) i zasłoniło stronę. Skaner je zamknął, żeby dokończyć testy.",
+    why: "Nagłe okno przerywa pracę: użytkownik czytnika traci miejsce na stronie, osoba z niepełnosprawnością poznawczą — wątek. Na poziomie AAA (2.2.4) przerwy muszą dać się odłożyć lub wyłączyć; na każdym poziomie okno musi dać się zamknąć klawiaturą (2.1.2) i nie może zasłaniać fokusu (2.4.11).",
+    fix: "Nie otwieraj ankiet i podobnych okien samoczynnie — pokaż je po zakończonej czynności albo jako link „Oceń stronę”. Jeśli muszą się pojawić: fokus do okna, Esc zamyka, fokus wraca na miejsce.",
+    table: { head: ["Okno", "Kiedy wykryto", "Okno modalne", "Zamknięte przez skaner"], rows: list.map((x) => [x.name, x.stage, x.modal ? "tak" : "nie", x.closed ? "tak (Esc lub „Zamknij”)" : "nie — zasłaniało dalsze testy"]) },
+    occurrences: list.map((x) => ({ ...x, note: x.name })),
+  }];
+}

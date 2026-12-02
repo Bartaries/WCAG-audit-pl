@@ -151,3 +151,56 @@ export async function closeNewDialogs(page, before) {
   for (const d of extra) await page.evaluate((r) => window.__wa.dialogClose(r), d).catch(() => {});
   if (extra.length) await page.waitForTimeout(300);
 }
+
+// 2.5.2 — rezygnacja ze wskazania: naciśnięcie przycisku myszy na elemencie, zjechanie kursorem daleko i puszczenie.
+// Poprawnie: nic się nie dzieje (akcja dopiero po puszczeniu na tym samym elemencie — zwykłe „click”).
+// Błąd: akcja wykonała się już przy naciśnięciu (mousedown/pointerdown) albo przy puszczeniu poza elementem.
+export async function testPointerCancel({ page, context, ref, noiseDone = false }) {
+  const proto = await page.evaluate((r) => { const el = window.__wa.refEl2(r); return !!(el && /^(tel|mailto|sms|callto|skype|facetime)\s*:/i.test(el.getAttribute("href") || "")); }, ref).catch(() => false);
+  if (proto) return { verdict: "external" };
+  const state = () => page.evaluate((r) => window.__wa.actState(r), ref);
+  const popups = [];
+  const onPage = (p) => popups.push(p);
+  context.on("page", onPage);
+  const dialogs0 = await page.evaluate(() => window.__wa.dialogList()).catch(() => []);
+  const res = {};
+  try {
+    if (!noiseDone) await page.evaluate((ms) => window.__wa.noiseWatch(ms), 1200).catch(() => {});
+    const pt = await page.evaluate((r) => window.__wa.actPoint(r), ref);
+    if (!pt) return { verdict: "unknown", error: "element niewidoczny" };
+    if (pt.covered) return { verdict: "covered", covered: pt.covered };
+    const vp = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+    // punkt puszczenia: najdalszy róg okna
+    const far = [[5, 5], [vp.w - 5, 5], [5, vp.h - 5], [vp.w - 5, vp.h - 5]].map(([x, y]) => ({ x, y, d: (x - pt.x) ** 2 + (y - pt.y) ** 2 })).sort((a, b) => b.d - a.d)[0];
+    await page.mouse.move(far.x, far.y);
+    await page.waitForTimeout(300);
+    const a = await state();
+    const urlA = page.url(), pop0 = popups.length;
+    await page.mouse.move(pt.x, pt.y, { steps: 2 });
+    await page.mouse.down();
+    await page.waitForTimeout(250);
+    const mid = await state().catch(() => ({ ...a, connected: false, url: page.url() }));
+    await page.mouse.move(far.x, far.y, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(700);
+    const b = await state().catch(() => ({ ...a, connected: false, url: page.url() }));
+    const clean = (w) => w.filter((x) => x !== "fokus przeniesiony"); // naciśnięcie zwykle ustawia fokus — to nie jest akcja
+    res.atDown = clean(diff(a, mid, false));
+    res.after = clean(diff(a, b, false));
+    if (popups.length > pop0) res.after.push("otwarto nowe okno/kartę");
+    // treść zmieniająca się sama (licznik, karuzela) jest wyłączona w actState przez noiseWatch
+    if (page.url().split("#")[0] !== urlA.split("#")[0]) {
+      res.nav = page.url();
+      await page.goto(urlA, { waitUntil: "domcontentloaded" }).catch(() => {});
+      await page.waitForTimeout(800);
+    } else {
+      await page.keyboard.press("Escape").catch(() => {});
+      await closeNewDialogs(page, dialogs0);
+    }
+  } finally {
+    context.off("page", onPage);
+    for (const p of popups) await p.close().catch(() => {});
+  }
+  res.verdict = res.atDown && res.atDown.length ? "down" : res.after && res.after.length ? "up-outside" : "ok";
+  return res;
+}

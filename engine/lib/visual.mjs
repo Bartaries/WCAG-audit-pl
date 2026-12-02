@@ -91,6 +91,57 @@ export async function reflowTests(env) {
   return out;
 }
 
+// ---------------- 1.3.4: orientacja — telefon pionowo i poziomo ----------------
+export async function orientationTest(env) {
+  const { page, shotsDir, shotsDirName, viewport, ensureInjected, restoreViewport = true } = env;
+  const cdp = await page.context().newCDPSession(page);
+  const res = {};
+  try {
+    for (const [key, w, h, type, angle] of [["pionowo", 390, 844, "portraitPrimary", 0], ["poziomo", 844, 390, "landscapePrimary", 90]]) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: true, screenOrientation: { type, angle } });
+      await page.waitForTimeout(1200);
+      await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+      await ensureInjected();
+      res[key] = await page.evaluate(() => window.__wa.orientationState()).catch((e) => ({ error: e.message }));
+      if (shotsDir) {
+        const file = `orientacja-${key}.jpg`;
+        try { await page.screenshot({ path: join(shotsDir, file), type: "jpeg", quality: 70, animations: "disabled" }); res[key].shot = `${shotsDirName}/${file}`; } catch { /* trudno */ }
+      }
+    }
+  } finally {
+    await cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+    await cdp.detach().catch(() => {});
+    // Playwright mógłby uznać rozmiar za niezmieniony — ustaw inny, potem właściwy (w oknie modułu: rozmiar okna)
+    if (restoreViewport) {
+      await page.setViewportSize({ width: viewport.width - 1, height: viewport.height });
+      await page.setViewportSize(viewport);
+    }
+    await page.waitForTimeout(800);
+    await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+  }
+  const P = res.pionowo || {}, L = res.poziomo || {};
+  // zablokowane = komunikat „obróć urządzenie”, obrót strony o 90° albo zniknęła większość treści / kontrolek
+  const blocked = (a, b) => !!(a.message && !b.message) || !!a.rotated || (b.text > 200 && a.text < b.text * 0.3) || (b.interactive >= 5 && a.interactive < b.interactive * 0.3);
+  res.verdict = P.error || L.error ? "error" : blocked(P, L) ? "blocked-portrait" : blocked(L, P) ? "blocked-landscape" : "ok";
+  return res;
+}
+
+export function orientationFindings(o) {
+  if (!o || !o.verdict || o.verdict === "ok" || o.verdict === "error") return [];
+  const bad = o.verdict === "blocked-portrait" ? "pionowo" : "poziomo", good = bad === "pionowo" ? "poziomo" : "pionowo";
+  const B = o[bad] || {}, G = o[good] || {};
+  const reason = B.message ? `komunikat: „${B.message}”` : B.rotated ? "strona obrócona o 90°" : `widać ${B.text} znaków tekstu i ${B.interactive} kontrolek zamiast ${G.text} i ${G.interactive}`;
+  return [{
+    source: "own", id: "orientation-locked", kind: "error", severity: "serious",
+    title: `Strona nie działa w orientacji ${bad === "pionowo" ? "pionowej" : "poziomej"}`, sc: ["1.3.4"],
+    what: `Skaner wyświetlił stronę jak na telefonie: pionowo (390 × 844 px) i poziomo (844 × 390 px). W układzie ${bad === "pionowo" ? "pionowym" : "poziomym"}: ${reason}.`,
+    why: "Osoby, które mają telefon lub tablet zamocowany na stałe (np. na wózku), nie mogą go obrócić — strona musi działać w obu orientacjach.",
+    fix: "Usuń komunikat „obróć urządzenie” i style ukrywające treść w jednej orientacji (@media (orientation: …)). Zablokowanie orientacji jest dopuszczalne tylko, gdy jest niezbędne (np. czek bankowy, pianino).",
+    table: { head: ["Orientacja", "Tekst (znaki)", "Kontrolki", "Komunikat / obrót"], rows: [["pionowo", String(o.pionowo.text), String(o.pionowo.interactive), o.pionowo.message || (o.pionowo.rotated ? "obrót o 90°" : "—")], ["poziomo", String(o.poziomo.text), String(o.poziomo.interactive), o.poziomo.message || (o.poziomo.rotated ? "obrót o 90°" : "—")]] },
+    occurrences: [],
+  }];
+}
+
 // ---------------- 1.4.12: odstępy tekstu ----------------
 export async function textSpacingTest(env) {
   const { page, shotsDir, shotsDirName } = env;

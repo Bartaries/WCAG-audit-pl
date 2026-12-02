@@ -146,6 +146,16 @@ export function fixSuggestions(d) {
       code: `<label for="tel">Telefon</label>\n<input id="tel" type="tel" aria-invalid="true" aria-describedby="tel-err">\n<p id="tel-err">Podaj 9 cyfr, np. 600100200</p>\n\n<!-- po nieudanym wysłaniu: fokus na pierwsze błędne pole albo podsumowanie -->\n<div role="alert">Formularz zawiera 1 błąd: Telefon.</div>`,
       note: "Tekst błędu (nie tylko kolor), aria-invalid, aria-describedby i ogłoszenie (fokus lub role=\"alert\")." });
   }
+  if (d.pointer && ["down", "up-outside"].includes(d.pointer.verdict)) {
+    out.push({ title: "Akcja przy naciśnięciu — nie da się jej anulować", sc: ["2.5.2"],
+      code: `// zamiast:\nel.addEventListener("mousedown", akcja);   // albo pointerdown / touchstart\n\n// użyj:\nel.addEventListener("click", akcja);       // działa też z klawiatury (Enter, Spacja)`,
+      note: "Click wykonuje się dopiero po puszczeniu przycisku na tym samym elemencie — odsunięcie kursora anuluje akcję." });
+  }
+  if (d.ocr && d.ocr.hasText) {
+    out.push({ title: "Tekst w obrazie — przenieś go do HTML", sc: ["1.4.5", "1.1.1"],
+      code: `<div class="baner">\n  <img src="tlo-bez-tekstu.jpg" alt="">\n  <p class="baner__tekst">${(d.ocr.text || "Tekst z obrazu").slice(0, 80)}</p>\n</div>\n\n<!-- jeśli obraz musi zostać: alt z pełnym tekstem -->\n<img src="baner.png" alt="${(d.ocr.text || "").slice(0, 80).replace(/"/g, "&quot;")}">`,
+      note: "Tekst w HTML powiększa się, zmienia kolor w trybie wysokiego kontrastu i jest czytany przez czytnik oraz tłumacza." });
+  }
   if (d.target && !d.target.aa) {
     out.push({ title: `Cel ${d.target.w}×${d.target.h} px — za mały i za blisko innych`, sc: ["2.5.8"], code: `${x.selector} {\n  min-width: 24px;\n  min-height: 24px;\n}`, note: "Albo zwiększ odstęp tak, by koło o średnicy 24 px wokół celu nie nachodziło na sąsiednie cele." });
   }

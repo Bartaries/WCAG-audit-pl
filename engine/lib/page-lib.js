@@ -176,6 +176,22 @@ export function pageLib() {
   // Ramka zrzutu: przezroczysty prostokąt z marginesem wokół elementu, z czerwoną obwódką i numerem
   function shotClear() {
     document.querySelectorAll("[data-wa-shot]").forEach((n) => n.remove());
+    document.querySelectorAll("[data-wa-hidden-cover]").forEach((n) => { n.style.visibility = n.getAttribute("data-wa-hidden-cover"); n.removeAttribute("data-wa-hidden-cover"); });
+  }
+  // Przyklejone paski (czat, cookies, nagłówek), które zasłaniają fotografowany element — ukryte na czas zrzutu
+  function hideCovering(el) {
+    const r = el.getBoundingClientRect();
+    for (const [fx, fy] of [[0.5, 0.5], [0.15, 0.2], [0.85, 0.2], [0.15, 0.8], [0.85, 0.8]]) {
+      const x = r.left + r.width * fx, y = r.top + r.height * fy;
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+      const hit = deepHit(x, y);
+      if (!hit || hit === el || flatContains(el, hit) || flatContains(hit, el)) continue;
+      const cover = flatClosest(hit, (n) => n.nodeType === 1 && /^(fixed|sticky)$/.test(getComputedStyle(n).position));
+      if (cover && !flatContains(cover, el) && !cover.hasAttribute("data-wa-shot") && !cover.hasAttribute("data-wa-hidden-cover")) {
+        cover.setAttribute("data-wa-hidden-cover", cover.style.visibility || "");
+        cover.style.visibility = "hidden";
+      }
+    }
   }
   // Element mógł zostać przebudowany przez framework (React/Vue) — szukamy go ponownie
   function refind(hint) {
@@ -198,7 +214,7 @@ export function pageLib() {
     let el = refs.get(ref);
     if (!el || !el.isConnected) el = refind(hint);
     if (!el || !el.isConnected) return { skip: "element zniknął ze strony (przebudowany przez skrypt)" };
-    if (!noScroll) el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    if (!noScroll) { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); hideCovering(el); }
     const r = el.getBoundingClientRect();
     const hidden = el.checkVisibility ? !el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : false;
     if (hidden || r.width < 2 || r.height < 2) return { skip: "element niewidoczny na ekranie" };
@@ -1651,7 +1667,9 @@ export function pageLib() {
   function audioScan() {
     const out = [];
     for (const m of document.querySelectorAll("audio, video")) {
-      if (m.paused || m.muted || m.volume === 0 || m.currentTime <= 0) continue;
+      // „grało już” — played (zakresy odtworzone) zamiast samego currentTime, który w pętli bywa akurat 0
+      const started = m.currentTime > 0 || (m.played && m.played.length > 0);
+      if (m.paused || m.muted || m.volume === 0 || !started) continue;
       const long = m.loop || !isFinite(m.duration) || m.duration > 3;
       if (!long) continue;
       let ctrl = m.controls && visEl(m) ? "natywne kontrolki" : null;
@@ -1712,6 +1730,87 @@ export function pageLib() {
       const search = !!document.querySelector('[role="search"],input[type="search"]');
       return { url: location.href, title: document.title, regions, help, search };
     } finally { teardown(); }
+  }
+
+  // ---------------- 1.3.2 / 2.4.3 — kolejność zmieniona przez CSS (flex reverse, order, rozmieszczenie w siatce) ----------------
+  function orderScan(max = 15) {
+    setup();
+    const out = [];
+    try {
+      const focusables = (c) => [...(c.matches(FOCUSABLE_SEL) ? [c] : []), ...c.querySelectorAll(FOCUSABLE_SEL)].filter((e) => !e.disabled && e.tabIndex >= 0 && visEl(e));
+      for (const c of document.querySelectorAll("body *")) {
+        if (out.length >= max) break;
+        if (c.hasAttribute("data-wa-shot") || isConsentEl(c) || flatClosest(c, isConsentEl)) continue;
+        const cs = getComputedStyle(c);
+        const flex = /flex/.test(cs.display), grid = /grid/.test(cs.display);
+        if (!flex && !grid) continue;
+        const kids = [...c.children].filter((k) => visEl(k) && !/^(absolute|fixed)$/.test(getComputedStyle(k).position) && focusables(k).length);
+        if (kids.length < 2) continue;
+        const reversed = flex && /reverse/.test(cs.flexDirection);
+        const ordered = kids.some((k) => getComputedStyle(k).order !== "0");
+        const placed = grid && (kids.some((k) => { const ks = getComputedStyle(k); return ks.gridRowStart !== "auto" || ks.gridColumnStart !== "auto"; }) || /dense/.test(cs.gridAutoFlow));
+        if (!reversed && !ordered && !placed) continue;
+        // kolejność wizualna: wiersze z góry na dół, w wierszu od lewej (od prawej przy dir=rtl)
+        const rtl = cs.direction === "rtl";
+        const box = new Map(kids.map((k) => [k, k.getBoundingClientRect()]));
+        const vis = [...kids].sort((a, b) => {
+          const ra = box.get(a), rb = box.get(b);
+          if (Math.abs(ra.top - rb.top) > Math.min(ra.height, rb.height) / 2) return ra.top - rb.top;
+          return rtl ? rb.left - ra.left : ra.left - rb.left;
+        });
+        if (vis.every((k, i) => k === kids[i])) continue;
+        const lab = (k) => { const f = focusables(k)[0]; return (accName(f) || norm(k.innerText)).slice(0, 50) || "?"; };
+        out.push({ how: reversed ? `flex-direction: ${cs.flexDirection}` : ordered ? "właściwość order" : "rozmieszczenie w siatce (grid)", dom: kids.map(lab), visual: vis.map(lab), ...describe(c) });
+      }
+    } finally { teardown(); }
+    return out;
+  }
+
+  // ---------------- 1.3.4 — orientacja: co widać w danym ułożeniu ekranu ----------------
+  const ROTATE_RE = /obr[óo][cć] (urz[ąa]dzenie|telefon|ekran|tablet)|obr[óo][cć] |rotate (your )?(device|phone|screen)|turn your (device|phone)|tryb(ie)? (pionow|poziom)|orientacj\p{L}* (pionow|poziom)|(landscape|portrait) (mode|orientation)/iu;
+  function orientationState() {
+    let text = 0;
+    try { text = norm(document.body ? document.body.innerText : "").length; } catch { /* brak */ }
+    const interactive = [...document.querySelectorAll(FOCUSABLE_SEL)].filter((e) => !e.disabled && e.tabIndex >= 0 && visEl(e) && !isConsentEl(e) && !flatClosest(e, isConsentEl)).length;
+    let message = null;
+    for (const el of document.querySelectorAll("body *")) {
+      if (!visEl(el) || el.closest("script,style,noscript")) continue;
+      const own = norm(Array.from(el.childNodes).filter((c) => c.nodeType === 3).map((c) => c.data).join(" "));
+      if (own && own.length < 200 && ROTATE_RE.test(own)) { message = own.slice(0, 120); break; }
+    }
+    // obrót o ±90° całej strony (html, body lub główny kontener) — sposób na „wymuszenie” orientacji
+    const quarter = (el) => {
+      const m = el ? /matrix\(([^,]+),\s*([^,]+)/.exec(getComputedStyle(el).transform) : null;
+      return !!(m && Math.abs(parseFloat(m[1])) < 0.1 && Math.abs(parseFloat(m[2])) > 0.9);
+    };
+    const rotated = [document.documentElement, document.body, document.querySelector("main"), document.body && document.body.firstElementChild].some(quarter);
+    return { text, interactive, message, rotated, w: innerWidth, h: innerHeight };
+  }
+
+  // ---------------- 1.4.5 — kandydaci do OCR: obrazy i tła z obrazkami (bez logotypów) ----------------
+  const LOGO_RE = /logo|logotyp|brand|znak firmowy|godło|herb/i;
+  function ocrCandidates(max = 12) {
+    setup();
+    const out = [], seen = new Set();
+    try {
+      const isLogo = (el, src) => LOGO_RE.test(`${el.getAttribute("alt") || ""} ${src} ${el.id} ${typeof el.className === "string" ? el.className : ""}`) ||
+        !!flatClosest(el, (n) => n.nodeType === 1 && LOGO_RE.test(`${n.id} ${typeof n.className === "string" ? n.className : ""} ${n.getAttribute("aria-label") || ""}`));
+      const push = (el, kind, src) => {
+        const r = el.getBoundingClientRect();
+        if (r.width < 60 || r.height < 20 || r.width * r.height < 4000 || !src || seen.has(src) || /^data:image\/svg/i.test(src) && src.length < 200) return;
+        if (isConsentEl(el) || flatClosest(el, isConsentEl) || isLogo(el, src)) return;
+        seen.add(src);
+        out.push({ kind, src, alt: el.hasAttribute("alt") ? el.getAttribute("alt") : null, name: accName(el), w: Math.round(r.width), h: Math.round(r.height), area: r.width * r.height, ...describe(el) });
+      };
+      for (const img of document.querySelectorAll('img, input[type="image"]')) if (visEl(img)) push(img, "obraz", img.currentSrc || img.src);
+      for (const el of document.querySelectorAll("body *")) {
+        if (["IMG", "SVG", "VIDEO", "CANVAS", "IFRAME", "PICTURE"].includes(el.tagName) || !visEl(el)) continue;
+        const bg = getComputedStyle(el).backgroundImage || "";
+        const m = /url\(["']?([^"')]+)["']?\)/.exec(bg);
+        if (m) push(el, "tło CSS", new URL(m[1], location.href).href);
+      }
+    } finally { teardown(); }
+    return out.sort((a, b) => b.area - a.area).slice(0, max);
   }
 
   // ---------------- Fakty o stronie do oceny „nie dotyczy” w sekcji zgodności ----------------
@@ -1936,6 +2035,10 @@ export function pageLib() {
       isFrame: el.tagName === "IFRAME" || el.tagName === "FRAME",
       inAriaHidden: !!flatClosest(el, (n) => n.getAttribute && n.getAttribute("aria-hidden") === "true"),
       visibleText: visibleText.slice(0, 200), y: Math.round(r.top + window.scrollY),
+      // położenie na stronie — do porównania kolejności Tab z kolejnością wizualną (2.4.3, 1.3.2)
+      x: Math.round(r.left + window.scrollX), w: Math.round(r.width), h: Math.round(r.height),
+      fixed: !!flatClosest(el, (n) => n.nodeType === 1 && /^(fixed|sticky)$/.test(getComputedStyle(n).position)),
+      rtl: getComputedStyle(el).direction === "rtl",
       obscured: tiny || hidden ? null : obscureInfo(el),
       ctx: (() => { try { return focusContext(el); } catch { return null; } })(),
     };
@@ -1950,6 +2053,7 @@ export function pageLib() {
     announceStart, announceStop, activeRef, refEl2, dialogList, dialogInfo, focusInside, dialogClose,
     widgetCandidates, widgetState, widgetFocus, audioScan, siteSignature,
     formCandidates, formPrepare, formSubmit, formResult, formRestore, hasServiceWorker, pageFacts, focusContext,
+    orderScan, orientationState, ocrCandidates,
     lastButton: null, _consentEls: consentEls,
   };
   return true;

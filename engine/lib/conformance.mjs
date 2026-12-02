@@ -23,20 +23,20 @@ const C = {
   "1.2.8": ["Alternatywa tekstowa dla mediów (nagranie)", "none", { app: "media", man: "pełna alternatywa tekstowa nagrań" }],
   "1.2.9": ["Tylko audio (na żywo)", "none", { app: "media", man: "alternatywa dla audycji na żywo" }],
   "1.3.1": ["Informacje i relacje", "partial", { chk: "etykiety pól, listy, tabele, nagłówki, regiony, ARIA", man: "czy struktura w kodzie odpowiada temu, co widać" }],
-  "1.3.2": ["Zrozumiała kolejność", "partial", { req: ["sr"], chk: "kolejność odczytu z drzewa dostępności (czytnik.txt)", man: "czy ta kolejność ma sens" }],
+  "1.3.2": ["Zrozumiała kolejność", "partial", { req: ["sr"], chk: "kolejność odczytu (czytnik.txt), kolejność zmieniona przez CSS, skoki Tab wbrew układowi", man: "czy ta kolejność ma sens" }],
   "1.3.3": ["Właściwości zmysłowe", "partial", { chk: "instrukcje odwołujące się do koloru, kształtu lub położenia (heurystyka)", man: "instrukcje w obrazkach i dłuższych tekstach" }],
-  "1.3.4": ["Orientacja", "none", { man: "czy strona działa w pionie i poziomie" }],
+  "1.3.4": ["Orientacja", "full", { req: ["orientation"], chk: "telefon pionowo (390 × 844) i poziomo (844 × 390): komunikat „obróć urządzenie”, obrót strony, znikająca treść i kontrolki" }],
   "1.3.5": ["Określenie pożądanej wartości", "partial", { app: "controls", chk: "atrybuty autocomplete pól z danymi użytkownika", man: "czy każde pole o dane osobowe ma właściwy token" }],
   "1.3.6": ["Określenie przeznaczenia", "none", { man: "przeznaczenie elementów interfejsu" }],
   "1.4.1": ["Użycie koloru", "partial", { chk: "linki i błędy formularzy rozróżniane tylko kolorem", man: "wykresy, legendy, stany zaznaczenia" }],
   "1.4.2": ["Kontrola odtwarzania dźwięku", "full", { app: "autoplay", chk: "dźwięk po załadowaniu strony (audio, wideo, Web Audio)" }],
   "1.4.3": ["Kontrast (minimum)", "full", { chk: "kontrast każdego tekstu (axe, WAVE); tła z obrazów trafiają do weryfikacji" }],
   "1.4.4": ["Zmiana rozmiaru tekstu", "partial", { req: ["visual"], chk: "widok przy szerokości 640 px (≈ 200%)", man: "powiększenie samego tekstu w przeglądarce" }],
-  "1.4.5": ["Obrazy tekstu", "none", { app: "images", man: "czy tekst nie jest wstawiony jako grafika" }],
+  "1.4.5": ["Obrazy tekstu", "partial", { req: ["ocr"], app: "images", chk: "OCR obrazów i teł CSS (Tesseract, bez logotypów)", man: "czy tekst w obrazie jest niezbędny (wyjątki: logotypy, wykresy, zrzuty ekranu)" }],
   "1.4.6": ["Kontrast (wzmocniony)", "partial", { chk: "kontrast 7:1 (axe — przy audycie AAA)", man: "teksty na zdjęciach" }],
   "1.4.7": ["Niski poziom lub brak dźwięków w tle", "none", { app: "media", man: "dźwięki w tle nagrań z mową" }],
   "1.4.8": ["Prezentacja wizualna", "none", { man: "szerokość wierszy, wyrównanie, kolory tła" }],
-  "1.4.9": ["Obrazy tekstu (bez wyjątków)", "none", { app: "images", man: "tekst wyłącznie jako tekst" }],
+  "1.4.9": ["Obrazy tekstu (bez wyjątków)", "partial", { req: ["ocr"], app: "images", chk: "OCR obrazów i teł CSS", man: "tekst wyłącznie jako tekst" }],
   "1.4.10": ["Dopasowanie do ekranu", "partial", { req: ["visual"], chk: "przewijanie w poziomie przy 320 px", man: "czy nie znika treść ani funkcje" }],
   "1.4.11": ["Kontrast elementów nietekstowych", "partial", { req: ["visual"], chk: "kontrast obramowań pól formularzy", man: "ikony, wykresy, stany kontrolek" }],
   "1.4.12": ["Odstępy w tekście", "partial", { req: ["visual"], chk: "ucięty lub nachodzący tekst po zwiększeniu odstępów", man: "elementy poza zrzutem i treści dynamiczne" }],
@@ -56,7 +56,7 @@ const C = {
   "2.3.3": ["Animacje wywołane interakcją", "none", { man: "wyłączanie animacji (prefers-reduced-motion)" }],
   "2.4.1": ["Możliwość pominięcia bloków", "partial", { req: ["sr"], chk: "link „przejdź do treści”, regiony, nagłówki", man: "czy mechanizm faktycznie omija powtarzalne bloki" }],
   "2.4.2": ["Tytuł strony", "partial", { chk: "tytuł istnieje i nie jest ogólnikowy", man: "czy opisuje temat i cel strony" }],
-  "2.4.3": ["Kolejność fokusu", "partial", { req: ["sr"], chk: "dodatni tabindex, fokus w oknach dialogowych, kolejność Tab", man: "czy kolejność jest logiczna" }],
+  "2.4.3": ["Kolejność fokusu", "partial", { req: ["sr"], chk: "dodatni tabindex, fokus w oknach dialogowych, skoki Tab wbrew układowi strony, kolejność zmieniona przez CSS", man: "czy kolejność jest logiczna" }],
   "2.4.4": ["Cel linku (w kontekście)", "partial", { chk: "ogólnikowe linki bez kontekstu", man: "czy cel każdego linku jest jasny" }],
   "2.4.5": ["Wiele dróg", "partial", { chk: "wyszukiwarka na stronie", man: "menu, mapa strony, wyszukiwarka w całym serwisie" }],
   "2.4.6": ["Nagłówki i etykiety", "partial", { chk: "puste nagłówki i etykiety", man: "czy opisują temat lub cel" }],
@@ -68,7 +68,7 @@ const C = {
   "2.4.12": ["Fokus niezasłonięty (rozszerzony)", "full", { req: ["sr"], chk: "przy każdym kroku Tab — zasłonięcie częściowe" }],
   "2.4.13": ["Wygląd fokusu", "none", { man: "pomiar w module dynamicznym („Zmierz wskaźnik fokusu”)" }],
   "2.5.1": ["Gesty dotykowe", "none", { man: "gesty wielopunktowe i ścieżkowe mają alternatywę" }],
-  "2.5.2": ["Rezygnacja ze wskazania", "none", { man: "akcja dopiero po puszczeniu przycisku myszy" }],
+  "2.5.2": ["Rezygnacja ze wskazania", "partial", { req: ["pointer"], chk: "naciśnięcie, odsunięcie kursora i puszczenie na elementach, które coś robią", man: "przeciąganie, gesty i elementy niewykryte jako wyzwalacze" }],
   "2.5.3": ["Etykieta w nazwie", "partial", { chk: "nazwa zawiera widoczny tekst (axe, IBM, symulacja czytnika)", man: "przyciski z ikoną i tekstem w grafice" }],
   "2.5.4": ["Aktywowanie ruchem", "none", { man: "funkcje uruchamiane potrząśnięciem lub przechyleniem" }],
   "2.5.5": ["Rozmiar celu (rozszerzony)", "none", { man: "cele co najmniej 44 × 44 px (pomiar w module)" }],
@@ -104,7 +104,7 @@ export const STATUS = {
   nok: "❌ NOK", ok: "✅ OK", review: "⚠️ Do weryfikacji", na: "➖ N/D", none: "⬜ Nie badane",
 };
 const PRINCIPLES = { 1: "1. Postrzegalność", 2: "2. Funkcjonalność", 3: "3. Zrozumiałość", 4: "4. Solidność" };
-const REQ_FLAG = { sr: "--no-sr", visual: "--no-visual", consistency: "opcja --consistency", forms: "--no-forms" };
+const REQ_FLAG = { sr: "--no-sr", visual: "--no-visual", consistency: "opcja --consistency", forms: "--no-forms", orientation: "--no-visual", ocr: "brak programu tesseract", pointer: "żadnego elementu nie dało się sprawdzić" };
 
 // labeled: [[finding, "Z#18"], …] (bez sekcji 5 — nadmiarowość nie wchodzi do oceny)
 export function buildConformance({ level, labeled, ctx }) {
@@ -129,6 +129,10 @@ export function buildConformance({ level, labeled, ctx }) {
     "3.2.1": () => (steps ? `${steps} kroków Tab — bez przejścia na inną stronę ani nowego okna` : null),
     "2.1.4": () => (shortcuts && shortcuts.tested ? `sprawdzono ${shortcuts.tested} klawiszy — żaden nie uruchamia funkcji` : null),
     "3.1.1": () => (facts.lang ? `lang="${facts.lang}", zgodny z językiem treści` : null),
+    "1.3.4": () => {
+      const o = visual && visual.orientation;
+      return o && o.verdict === "ok" ? `w obu orientacjach treść i kontrolki są dostępne (pionowo ${o.pionowo.interactive}, poziomo ${o.poziomo.interactive} kontrolek)` : null;
+    },
     "2.4.5": () => (facts.search ? null : { none: "brak testu (strona nie ma wyszukiwarki; menu i mapa strony — ocena ręczna)" }),
   };
   const rows = [];
@@ -144,7 +148,7 @@ export function buildConformance({ level, labeled, ctx }) {
     else if (o.app && applicable[o.app] && applicable[o.app]()) Object.assign(row, { status: "na", basis: applicable[o.app]() });
     else if (revs.length) Object.assign(row, { status: "review", basis: (o.man ? `do oceny: ${o.man}; ` : "") + "zgłoszenia do sprawdzenia", refs: revs.map(([, l]) => l) });
     else if (cov0 === "none") Object.assign(row, { status: "none", basis: `brak testu — ${o.man}` });
-    else if (missing.length) Object.assign(row, { status: "none", basis: `test nie został uruchomiony (${missing.map((m) => REQ_FLAG[m]).join(", ")})` });
+    else if (missing.length) Object.assign(row, { status: "none", basis: `test nie został uruchomiony (${missing.map((m) => (m === "ocr" && ctx.ocrReason) || REQ_FLAG[m]).join(", ")})` });
     else {
       const d = dyn[sc] ? dyn[sc]() : null;
       if (d && d.none) Object.assign(row, { status: "none", basis: d.none });

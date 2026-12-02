@@ -149,3 +149,45 @@ export function srFindings(s, axeMain) {
   }
   return F;
 }
+
+// 2.4.3 / 1.3.2 — kolejność Tab a kolejność na ekranie:
+//  (1) skoki wstecz: kolejny element z fokusem jest w tej samej kolumnie wyżej albo w tym samym wierszu po lewej,
+//  (2) kontenery, w których CSS (flex-direction: *-reverse, order, rozmieszczenie w siatce) zmienia kolejność wizualną.
+export function orderFindings(s, cssOrder) {
+  const F = [];
+  const jumps = [];
+  const steps = (s && s.steps) || [];
+  const ok = (st) => st && !st.fixed && !st.invisible && !st.offscreen && !st.isFrame && st.w > 0 && st.h > 0 && st.h < 300 && typeof st.x === "number";
+  for (let i = 1; i < steps.length; i++) {
+    const a = steps[i - 1], b = steps[i];
+    if (!ok(a) || !ok(b) || a.rtl || b.rtl) continue;
+    const xOverlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const yOverlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    let dir = null;
+    if (xOverlap >= 0.3 * Math.min(a.w, b.w) && b.y + b.h <= a.y - 10) dir = `w górę o ${Math.round(a.y - b.y)} px`;
+    else if (yOverlap >= 0.5 * Math.min(a.h, b.h) && b.x + b.w <= a.x - 5) dir = `w lewo o ${Math.round(a.x - b.x)} px`;
+    if (dir) jumps.push({ from: i, to: i + 1, a, b, dir });
+  }
+  const say = (st) => (st.ax ? st.ax.text : st.tag);
+  if (jumps.length) F.push({
+    id: "tab-order-jumps", source: "own", kind: "warning", severity: "moderate",
+    title: `Kolejność Tab cofa się względem układu strony — ${jumps.length}×`,
+    sc: ["2.4.3", "1.3.2"],
+    what: "Po naciśnięciu Tab fokus przeskakuje do elementu, który na ekranie jest wyżej w tej samej kolumnie albo na lewo w tym samym wierszu — wbrew kolejności czytania. (Elementy przyklejone, niewidoczne i ramki pominięto.)",
+    why: "TO ZALEŻY: jeśli kolejność nadal ma sens (np. najpierw pole wyszukiwania, potem przycisk obok niego), wszystko w porządku. Zwykle jednak osoba widząca, która używa klawiatury, gubi się, gdy fokus „skacze” po ekranie, a kolejność odczytu czytnika rozjeżdża się z układem.",
+    fix: "Ułóż elementy w kodzie w kolejności, w jakiej są czytane na ekranie. Nie zmieniaj kolejności tylko CSS-em (order, flex-direction: row-reverse, absolutne pozycjonowanie) i nie używaj dodatniego tabindex.",
+    table: { head: ["Tab", "Z elementu", "Do elementu", "Kierunek skoku"], rows: jumps.slice(0, 30).map((j) => [`${j.from} → ${j.to}`, say(j.a), say(j.b), j.dir]) },
+    occurrences: jumps.slice(0, 30).map((j) => ({ ...j.b, note: `Tab ${j.from} → ${j.to}: ${j.dir}` })),
+  });
+  if (cssOrder && cssOrder.length) F.push({
+    id: "css-order-mismatch", source: "own", kind: "warning", severity: "moderate",
+    title: `Kolejność na ekranie zmieniona przez CSS — ${cssOrder.length}×`,
+    sc: ["1.3.2", "2.4.3"],
+    what: "W kontenerze flex lub grid elementy są wyświetlane w innej kolejności niż w kodzie. Czytnik i klawisz Tab idą według kodu.",
+    why: "TO ZALEŻY: zmiana jest problemem, gdy kolejność ma znaczenie (kroki, ceny w pakietach, kolejne pola). Osoba z czytnikiem usłyszy elementy w innym porządku, niż widać, a fokus będzie skakał.",
+    fix: "Zmień kolejność elementów w HTML zamiast przez order / *-reverse / rozmieszczenie w siatce.",
+    table: { head: ["Sposób", "Kolejność w kodzie (Tab, czytnik)", "Kolejność na ekranie"], rows: cssOrder.map((c) => [c.how, c.dom.join(" → "), c.visual.join(" → ")]) },
+    occurrences: cssOrder.map((c) => ({ ...c, note: c.how })),
+  });
+  return F;
+}

@@ -49,17 +49,18 @@ import { runIbm } from "./lib/engines/ibm.mjs";
 import { createMerger } from "./lib/merge.mjs";
 import { ownFindings, headingAnalysis, langFinding } from "./lib/rules/own.mjs";
 import { qualityWcagFindings, qualityFindings, landmarkQuality, phoneDigitsQuality } from "./lib/rules/quality.mjs";
-import { behaviorStaticFindings, behaviorPreFindings, behaviorPostFindings, activationFindings, activationSrFindings, dialogFindings, widgetFindings, audioFindings, formFindings, consistencyFindings } from "./lib/rules/behavior.mjs";
+import { behaviorStaticFindings, behaviorPreFindings, behaviorPostFindings, activationFindings, activationSrFindings, dialogFindings, widgetFindings, audioFindings, formFindings, consistencyFindings, pointerFindings, interruptionFindings } from "./lib/rules/behavior.mjs";
 import { testDialog } from "./lib/dialogs.mjs";
 import { testWidgetKeys } from "./lib/widgets.mjs";
 import { testFormErrors } from "./lib/forms.mjs";
 import { collectSubpages, compareConsistency } from "./lib/consistency.mjs";
 import { buildConformance, labelFindings } from "./lib/conformance.mjs";
-import { srFindings } from "./lib/rules/sr.mjs";
+import { srFindings, orderFindings } from "./lib/rules/sr.mjs";
 import { srSimulation } from "./lib/sr-simulation.mjs";
-import { testActivation } from "./lib/activation.mjs";
-import { reflowTests, textSpacingTest, hoverTests, visualFindings } from "./lib/visual.mjs";
-import { takeShots } from "./lib/shots.mjs";
+import { testActivation, testPointerCancel } from "./lib/activation.mjs";
+import { ocrAvailable, ocrImages, ocrFindings } from "./lib/ocr.mjs";
+import { reflowTests, textSpacingTest, hoverTests, visualFindings, orientationTest, orientationFindings } from "./lib/visual.mjs";
+import { takeShots, takeLateShots } from "./lib/shots.mjs";
 import { skipLinkTests, shortcutTests } from "./lib/interactive.mjs";
 import { buildMarkdown, escapeStrayHtml } from "./lib/report/markdown.mjs";
 import { writeHtml } from "./lib/report/html.mjs";
@@ -325,7 +326,8 @@ if (behavior && behavior.mouse.length) {
 }
 console.log("-> Obserwacja ruchu i automatycznych zmian na stronie (7 s bez interakcji)...");
 const motion = await page.evaluate((ms) => window.__wa.motionWatch(ms), 7000).catch((e) => { console.warn(`   motionWatch: ${e.message}`); return []; });
-const audio = await page.evaluate(() => window.__wa.audioScan()).catch(() => []);
+const audio = await page.evaluate(() => window.__wa.audioScan()).catch((e) => { console.warn(`   audioScan: ${e.message}`); return []; });
+console.log(`-> Dźwięk odtwarzany automatycznie (1.4.2): ${audio.length ? audio.map((a) => `${a.kind}${a.src ? " " + a.src : ""}`).join(", ") : "brak"}`);
 const facts = await page.evaluate(() => window.__wa.pageFacts()).catch(() => ({}));
 const finalUrl = page.url();
 const httpStatus = response ? response.status() : null;
@@ -399,6 +401,21 @@ async function redismissConsent() {
   }
 }
 if (skipTests.some((x) => x.verdict === "navigated")) await redismissConsent();
+// Okna, które pojawiają się same w trakcie badania (ankiety, czaty, „zapisz się do newslettera”) zasłaniają stronę
+// i psują testy klikania — zamykamy je (Esc, potem przycisk „Zamknij”) i odnotowujemy w raporcie (2.2.4).
+const interruptions = [];
+async function closeInterruptions(stage) {
+  const list = await page.evaluate(() => window.__wa.dialogList().map((r) => ({ ref: r, d: window.__wa.dialogInfo(r, null) }))).catch(() => []);
+  for (const { ref, d } of list) {
+    if (!d || !d.open) continue;
+    await page.keyboard.press("Escape").catch(() => {});
+    await page.waitForTimeout(300);
+    let closed = await page.evaluate((r) => { const i = window.__wa.dialogInfo(r, null); return !i || !i.open; }, ref).catch(() => true);
+    if (!closed) { await page.evaluate((r) => window.__wa.dialogClose(r), ref).catch(() => {}); await page.waitForTimeout(400); closed = await page.evaluate((r) => { const i = window.__wa.dialogInfo(r, null); return !i || !i.open; }, ref).catch(() => true); }
+    if (!interruptions.some((x) => x.selector === d.selector)) interruptions.push({ name: d.name || "(bez nazwy)", stage, closed, modal: d.modal, snippet: d.snippet, selector: d.selector, ref });
+    console.log(`   okno, które pojawiło się samo: „${d.name || "bez nazwy"}” — ${closed ? "zamknięte" : "NIE udało się zamknąć"}`);
+  }
+}
 // Testy wizualne (sekcja 9) — przed skrótami, które mogą zmienić stronę
 const visual = { focus: (sr && sr.focusChecks) || [], onFocus: (sr && sr.onFocus) || [], ran: opts.visual };
 if (opts.visual) {
@@ -407,6 +424,16 @@ if (opts.visual) {
   visual.hover = await hoverTests({ page }).catch(() => []);
   visual.spacing = await textSpacingTest({ page, shotsDir, shotsDirName }).catch(() => []);
   visual.reflow = await reflowTests({ page, shotsDir, shotsDirName, viewport, ensureInjected }).catch((e) => { console.warn(`   reflow: ${e.message}`); return []; });
+  console.log("-> Orientacja: telefon pionowo i poziomo (1.3.4)...");
+  visual.orientation = await orientationTest({ page, shotsDir, shotsDirName, viewport, ensureInjected }).catch((e) => { console.warn(`   orientacja: ${e.message}`); return { verdict: "error", error: e.message }; });
+  await ensureInjected().catch(() => {});
+  // 1.4.5: tekst w obrazach (OCR) — tylko gdy zainstalowany tesseract
+  visual.ocrInfo = await ocrAvailable();
+  if (visual.ocrInfo.ok) {
+    const cands = await page.evaluate(() => window.__wa.ocrCandidates(12)).catch(() => []);
+    console.log(`-> Tekst w obrazach (OCR, ${visual.ocrInfo.langs.join("+")}): ${cands.length} ${plural(cands.length, "obraz", "obrazy", "obrazów")}...`);
+    visual.ocr = await ocrImages({ context, cands, langs: visual.ocrInfo.langs, log: (m) => console.log(m) }).catch((e) => { console.warn(`   OCR: ${e.message}`); return []; });
+  } else console.log(`-> Tekst w obrazach (OCR): pominięto — ${visual.ocrInfo.reason}`);
   await ensureInjected().catch(() => {});
 }
 // Aktywacja klawiaturą: Enter/Spacja na wyzwalaczach (rozwiń, więcej, menu…) w porównaniu z kliknięciem myszą
@@ -415,6 +442,7 @@ const activation = [];
   const cands = await page.evaluate(() => window.__wa.activationCandidates(20)).catch(() => []);
   if (cands.length) console.log(`-> Aktywacja klawiaturą (Enter/Spacja vs mysz): ${cands.length} ${plural(cands.length, "wyzwalacz", "wyzwalacze", "wyzwalaczy")}...`);
   if (cands.length) await page.evaluate((ms) => window.__wa.noiseWatch(ms), 1500).catch(() => {});
+  await closeInterruptions("przed testem aktywacji");
   for (const c of cands) {
     const r = await testActivation({ page, context, ref: c.ref, isButton: c.role === "button", noiseDone: true }).catch((e) => ({ error: e.message.split("\n")[0] }));
     activation.push({ ...c, ...r });
@@ -422,10 +450,38 @@ const activation = [];
   }
   await page.evaluate(() => { const a = document.activeElement; if (a && a.blur) a.blur(); window.scrollTo(0, 0); }).catch(() => {});
 }
+// 2.5.2: rezygnacja ze wskazania — na elementach, które coś robią (z testu aktywacji)
+const pointer = [];
+{
+  const cands = activation.filter((a) => ["ok", "mouse-only"].includes(a.verdict) && a.ref).slice(0, 12);
+  if (cands.length) console.log(`-> Rezygnacja ze wskazania (naciśnięcie, odsunięcie kursora, puszczenie): ${cands.length}...`);
+  if (cands.length) await closeInterruptions("przed testem rezygnacji ze wskazania");
+  for (const c of cands) {
+    // po przejściu na inną stronę i powrocie (test aktywacji) stare numery elementów nie działają — odszukaj po selektorze
+    const alive = await page.evaluate((r) => !!(window.__wa.refEl2(r) && window.__wa.refEl2(r).isConnected), c.ref).catch(() => false);
+    if (!alive && c.selector) {
+      const r2 = await page.evaluate((sel) => { try { const m = document.querySelectorAll(sel); return m.length === 1 ? window.__wa.reg(m[0]) : null; } catch { return null; } }, c.selector).catch(() => null);
+      if (r2) c.ref = r2;
+    }
+    const r = await testPointerCancel({ page, context, ref: c.ref, noiseDone: true }).catch((e) => ({ verdict: "unknown", error: e.message.split("\n")[0] }));
+    pointer.push({ ...c, ...r });
+    if (r.nav) { await ensureInjected().catch(() => {}); await redismissConsent(); break; }
+  }
+  await page.mouse.move(1, 1).catch(() => {});
+  if (pointer.length) {
+    const cnt = {};
+    for (const p of pointer) cnt[p.verdict] = (cnt[p.verdict] || 0) + 1;
+    const PL = { ok: "można anulować", down: "akcja przy naciśnięciu", "up-outside": "akcja przy puszczeniu poza elementem", covered: "zasłonięte", unknown: "niewidoczne", external: "link tel:/mailto:" };
+    console.log(`   wynik: ${Object.entries(cnt).map(([k, v]) => `${PL[k] || k} ${v}`).join(", ")}`);
+    const cov = [...new Set(pointer.filter((p) => p.covered).map((p) => p.covered))];
+    if (cov.length) console.log(`   zasłania je: ${cov.slice(0, 3).join(" · ")}`);
+  }
+}
 const shortcuts = await shortcutTests({ page, finalUrl, settle }).catch((e) => { console.warn(`   skróty: ${e.message}`); return { found: [], tested: 0, error: e.message }; });
 await ensureInjected().catch(() => {});
 // Klawiatura w widżetach złożonych (tablist, menu, listbox…) — 2.1.1
 const widgets = [];
+await closeInterruptions("przed testami widżetów, okien i formularzy");
 {
   const cands = await page.evaluate(() => window.__wa.widgetCandidates(6)).catch(() => []);
   if (cands.length) console.log(`-> Klawiatura w widżetach (strzałki): ${cands.length}...`);
@@ -461,12 +517,14 @@ if (opts.consistency) {
     consistency = subs.length ? compareConsistency(sig, subs) : { pages: [sig.url], none: "nie udało się otworzyć żadnej podstrony z nawigacji" };
   }
 }
-const srAll = srFindings(sr, axeMain).map(applyLevel);
+// 1.3.2 / 2.4.3: kolejność zmieniona przez CSS
+const cssOrder = await page.evaluate(() => window.__wa.orderScan(15)).catch(() => []);
+const srAll = [...srFindings(sr, axeMain), ...orderFindings(sr, cssOrder)].map(applyLevel);
 {
   const hasStructure = headings.page.length > 0 || !!(sr && sr.lists && sr.lists.landmarks.some((l) => l.role === "main"));
   behaviorAll.push(...behaviorPostFindings(sr, skipTests, shortcuts, hasStructure).map(applyLevel));
   behaviorAll.push(...activationFindings(activation).map(applyLevel));
-  behaviorAll.push(...[...activationSrFindings(activation), ...dialogFindings(dialogs), ...widgetFindings(widgets), ...audioFindings(audio), ...formFindings(forms), ...consistencyFindings(consistency)].map(applyLevel));
+  behaviorAll.push(...[...interruptionFindings(interruptions), ...pointerFindings(pointer), ...activationSrFindings(activation), ...dialogFindings(dialogs), ...widgetFindings(widgets), ...audioFindings(audio), ...formFindings(forms), ...consistencyFindings(consistency)].map(applyLevel));
 }
 qualityAll.push(...landmarkQuality(sr), ...phoneDigitsQuality(sr));
 // drugi przebieg łączenia: zgłoszenia powstałe po przejściu Tabem + pozostałe wyniki WAVE/IBM
@@ -492,8 +550,14 @@ if (sr && sr.steps && sr.steps.length) {
 const srErrors = srAll.filter((f) => f.kind === "error");
 const srWarnings = srAll.filter((f) => f.kind !== "error");
 
-const visualAll = visualFindings(visual).map(applyLevel);
+const visualAll = [...visualFindings(visual), ...orientationFindings(visual.orientation), ...ocrFindings(visual.ocr)].map(applyLevel);
 merger.confirm(visualAll);
+// Zrzuty zgłoszeń, które powstały po głównym etapie zdjęć (np. tekst w obrazie z OCR, numery bez kontekstu)
+if (shotsDir) {
+  const late = await takeLateShots({ page, shotsDir, shotsDirName, ensureInjected },
+    [...visualAll.map((f, i) => [f, `V#${i + 1}`]), ...srAll.map((f, i) => [f, `S#${i + 1}`]), ...behaviorAll.map((f, i) => [f, `Z#${i + 1}`])], 30).catch((e) => { console.warn(`   późne zrzuty: ${e.message}`); return { taken: 0 }; });
+  shotStats.taken += late.taken;
+}
 const errorsAll = [...ownErrors, ...axeErrors, ...headingFindings.filter((f) => f.kind === "error"), ...srErrors, ...behaviorAll.filter((f) => f.kind === "error"), ...visualAll.filter((f) => f.kind === "error")];
 const warningsAll = [...ownWarnings, ...headingFindings.filter((f) => f.kind !== "error"), ...srWarnings, ...behaviorAll.filter((f) => f.kind !== "error"), ...visualAll.filter((f) => f.kind !== "error")];
 const sevCount = { critical: 0, serious: 0, moderate: 0, minor: 0 };
@@ -502,12 +566,15 @@ errorsAll.forEach((f) => { sevCount[f.severity] = (sevCount[f.severity] || 0) + 
 // ---------------------------------------------------------------------------
 // Raport
 // ---------------------------------------------------------------------------
-const R = { finalUrl, errorsAll, sevCount, opts, own, httpStatus, viewport, consent, consentReport, axeMain, warningsAll, axeReview, behaviorAll, sr, qualityAll, headings, shotStats, waveLoaded, waveRes, ibmRes, enginesRan, ownErrors, axeErrors, lang, headingFindings, ownWarnings, consentHeadings, consentFindings, srAll, behavior, motion, skipTests, shortcuts, shotsDir, visual, visualAll, activation, dyn: { widgets, dialogs, forms, audio, consistency }, facts };
+const R = { finalUrl, errorsAll, sevCount, opts, own, httpStatus, viewport, consent, consentReport, axeMain, warningsAll, axeReview, behaviorAll, sr, qualityAll, headings, shotStats, waveLoaded, waveRes, ibmRes, enginesRan, ownErrors, axeErrors, lang, headingFindings, ownWarnings, consentHeadings, consentFindings, srAll, behavior, motion, skipTests, shortcuts, shotsDir, visual, visualAll, activation, dyn: { widgets, dialogs, forms, audio, consistency, pointer, cssOrder }, facts };
 // Zgodność kryterium po kryterium (te same numery zgłoszeń co w sekcjach raportu)
 R.conformance = buildConformance({
   level: opts.level, labeled: labelFindings(R),
   ctx: { facts, sr, visual, shortcuts, audio, motion, consistency: consistency && !consistency.none ? consistency : null,
-    ran: { sr: !!(sr && sr.steps), visual: !!opts.visual, consistency: !!(consistency && !consistency.none), forms: !!opts.forms } },
+    ran: { sr: !!(sr && sr.steps), visual: !!opts.visual, consistency: !!(consistency && !consistency.none), forms: !!opts.forms,
+      orientation: !!(visual.orientation && visual.orientation.verdict !== "error"), ocr: !!(visual.ocrInfo && visual.ocrInfo.ok),
+      pointer: pointer.some((p) => ["ok", "down", "up-outside"].includes(p.verdict)) },
+    ocrReason: visual.ocrInfo && !visual.ocrInfo.ok ? visual.ocrInfo.reason : null },
 });
 let { md, srTxtPath, readoutText, tabText, now, hostname } = buildMarkdown(R);
 const summaryLine = `Błędy: ${errorsAll.length} reguł / ${Object.values(sevCount).reduce((a, b) => a + b, 0)} wystąpień · „to zależy”: ${warningsAll.length} · do weryfikacji (axe): ${axeReview.length} · nagłówki strony: ${headings.page.length}`;

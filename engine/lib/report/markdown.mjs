@@ -413,6 +413,13 @@ md += `Testy, których nie robią axe ani WAVE: skaner naciska klawisze, obserwu
     rows.push(["Spójność z podstronami (nawigacja, nazwy, pomoc)", "3.2.3, 3.2.4, 3.2.6", !cs ? "— nie wykonano (opcja --consistency)" : cs.none ? `— ${cs.none}`
       : [has("consistent-navigation") ? `${BAD} kolejność nawigacji` : null, has("consistent-identification") ? `${WARN} różne nazwy` : null, has("consistent-help") ? `${BAD} pomoc w innym miejscu` : null].filter(Boolean).join("; ") || `${OK} spójne (porównano: ${cs.pages.join(", ")})`]);
   }
+  {
+    const pt = (dyn.pointer || []).filter((p) => !["external", "covered", "unknown"].includes(p.verdict));
+    const skipped = (dyn.pointer || []).length - pt.length;
+    rows.push(["Rezygnacja ze wskazania (naciśnięcie, odsunięcie kursora, puszczenie)", "2.5.2", pt.length
+      ? (has("pointer-cancellation") ? `${BAD} ${cnt("pointer-cancellation")} wykonuje akcję przy naciśnięciu` : `${OK} wszystkie czekają na puszczenie na elemencie`) + ` (sprawdzono ${pt.length}${skipped ? `, pominięto ${skipped}: niewidoczne, zasłonięte lub tel:/mailto:` : ""})`
+      : skipped ? `${WARN} żadnego z ${skipped} elementów nie dało się sprawdzić (niewidoczne, zasłonięte lub tel:/mailto:) — sprawdź ręcznie` : "— brak elementów do sprawdzenia (z testu aktywacji)"]);
+  }
   rows.push(["Skróty jednoklawiszowe", "2.1.4", shortcuts && shortcuts.tested
     ? (shortcuts.found.length ? `${WARN} ${shortcuts.found.map((k) => `„${k.key}”`).join(", ")}` : `${OK} brak`) + ` (sprawdzono ${shortcuts.tested} klawiszy)`
     : "— nie wykonano"]);
@@ -446,9 +453,21 @@ if (!visual || !visual.ran) {
   rows.push(["Kontrast granicy pól formularzy", "1.4.11", (visual.contrast || []).length ? `${WARN} ${visual.contrast.length} poniżej 3:1` : `${OK} wszystkie pola ≥ 3:1 (lub natywne)`]);
   const hv = visual.hover || [];
   rows.push(["Dymki po najechaniu (Esc, najechanie na dymek)", "1.4.13", hv.length ? (has("hover-content") ? `${BAD} ${n("hover-content")} z ${hv.length} niezgodne` : `${OK} ${hv.length} ${plural(hv.length, "dymek", "dymki", "dymków")} zgodne`) : "— nie znaleziono dymków powiązanych przez aria-describedby"]);
+  {
+    const o = visual.orientation;
+    rows.push(["Orientacja: telefon pionowo i poziomo", "1.3.4", !o || o.verdict === "error" ? `— błąd testu${o && o.error ? ": " + esc(o.error) : ""}`
+      : o.verdict === "ok" ? `${OK} treść dostępna w obu orientacjach (pionowo: ${o.pionowo.interactive} kontrolek, poziomo: ${o.poziomo.interactive})` : `${BAD} strona nie działa ${o.verdict === "blocked-portrait" ? "pionowo" : "poziomo"}`]);
+    const oc = visual.ocr || [];
+    rows.push(["Tekst w obrazach (OCR, bez logotypów)", "1.4.5", !(visual.ocrInfo && visual.ocrInfo.ok) ? `— pominięto: ${esc((visual.ocrInfo && visual.ocrInfo.reason) || "brak OCR")}`
+      : oc.length ? (oc.some((r) => r.hasText) ? `${WARN} ${oc.filter((r) => r.hasText).length} z ${oc.length} ${plural(oc.length, "obrazu", "obrazów", "obrazów")} zawiera tekst` : `${OK} w ${oc.length} ${plural(oc.length, "obrazie", "obrazach", "obrazach")} nie ma tekstu`) : "— brak obrazów do sprawdzenia"]);
+  }
   rows.push(["Zmiana kontekstu przy samym fokusie", "3.2.1", (visual.onFocus || []).length ? `${BAD} ${visual.onFocus.length}` : sr && sr.steps ? `${OK} brak (${sr.steps.length} kroków Tab)` : "—"]);
   md += `| Test | Kryterium | Wynik |\n| :--- | :---: | :--- |\n` + rows.map((r) => `| ${esc(r[0])} | ${r[1]} | ${r[2]} |`).join("\n") + "\n\n";
   for (const r of visual.reflow || []) if (r.shot && !visualAll.some((f) => (f.occurrences || []).some((o) => o.shot === r.shot))) md += `![Widok strony przy szerokości ${r.width} px z zaznaczonymi elementami wystającymi poza okno](${r.shot})\n\n`;
+  { // orientacja: zrzut widoku, w którym strona nie działa
+    const o = visual.orientation;
+    if (o && /^blocked/.test(o.verdict || "")) { const k = o.verdict === "blocked-portrait" ? "pionowo" : "poziomo"; if (o[k] && o[k].shot) md += `![Strona na telefonie ${k} — widok, w którym treść jest niedostępna](${o[k].shot})\n\n`; }
+  }
   md += visualAll.length ? visualAll.map((f, i) => renderFinding(f, `V#${i + 1}`)).join("") : `> [!NOTE]\n> Testy wizualne nie wykazały problemów.\n\n`;
 }
 

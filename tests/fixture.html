@@ -2,6 +2,7 @@
 <html lang="en_pl">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fixture – sklep testowy</title>
 <!--
   Strona testowa skanera: każda sekcja to znana pułapka.
@@ -32,7 +33,10 @@
   zakładki „Pakiety” poprawne, „Okres umowy” bez strzałek + 2 przystanki Tab; <audio autoplay loop> bez kontrolek (1.4.2);
   formularz „Zapis na newsletter” poprawny, „Zamów rozmowę” — błąd tylko kolorem, „Zapytanie ofertowe” — tylko serwer (fetch POST, blokowany);
   pułapka klawiatury na końcu strony (2.1.2); dane kontaktowe: „221234567” i e-mail bez kontekstu, trzy numery w sekcji
-  „Kontakt” rozróżnione tylko wizualnie (span zamiast nagłówka), „Infolinia serwisowa: 22 333 00 00” poprawnie (NIE zgłaszać); podstrona-b.html — inna kolejność menu, inna nazwa linku, pomoc w nagłówku.
+  „Kontakt” rozróżnione tylko wizualnie (span zamiast nagłówka), „Infolinia serwisowa: 22 333 00 00” poprawnie (NIE zgłaszać);
+  „Dodaj do ulubionych” działa przy naciśnięciu myszy (2.5.2); „Krok 1–3” odwrócone przez row-reverse (1.3.2/2.4.3);
+  na telefonie pionowo strona pokazuje tylko „Obróć urządzenie” (1.3.4); baner-promocja.svg — tekst w obrazie, alt bez tego tekstu
+  (1.4.5, 1.1.1); logo-sklep.svg — logotyp, NIE zgłaszać; podstrona-b.html — inna kolejność menu, inna nazwa linku, pomoc w nagłówku.
   Link „Przejdź do treści” → #brak-celu (nie działa), „Skip to main content” działa, logo z aria-label „Przejdź do
   głównej treści” prowadzi na inną stronę (2.4.4 — przypadek spotkany na prawdziwej stronie). Klawisz „s” → fokus w wyszukiwarce (2.1.4).
   Pasek czatu (position:fixed na dole) zasłania fokus przy przechodzeniu Tabem w dół strony (2.4.11).
@@ -55,6 +59,8 @@
   .faint:focus { outline: none; background: #f0f0f0; }
   .tip { display: none; position: absolute; background: #333; color: #fff; padding: 4px 8px; }
   .tipbtn:hover + .tip { display: block; }
+  .orient-msg { display: none; }
+  @media (orientation: portrait) and (max-width: 600px) and (min-height: 830px) { body > *:not(.orient-msg) { display: none !important; } .orient-msg { display: block; } }
   .dlg { position: fixed; top: 20%; left: 30%; width: 40%; background: #fff; border: 2px solid #333; padding: 16px; z-index: 50; }
   .dlg-small { top: auto; bottom: 10px; left: 10px; width: 260px; }
   @keyframes tick { from { transform: translateX(0); } to { transform: translateX(-40%); } }
@@ -231,6 +237,16 @@
   <h3>Serwis</h3>
   <p>Infolinia serwisowa: <a href="tel:223330000">22 333 00 00</a></p>
 </section>
+<!-- 2.5.2: akcja przy naciśnięciu myszy; 1.3.2/2.4.3: kroki odwrócone przez CSS; 1.3.4: komunikat „obróć urządzenie”
+     tylko na telefonie pionowo (min-height 830px — test szerokości 320×800 go nie uruchamia); 1.4.5: baner z tekstem (zgłosić),
+     logotyp z tekstem (pominąć) -->
+<section aria-label="Testy dodatkowe">
+  <button type="button" id="fav-down">Dodaj do ulubionych</button> <span id="fav-msg"></span>
+  <div style="display:flex;flex-direction:row-reverse;justify-content:flex-end;gap:16px"><a href="/krok-1">Krok 1: wybierz pakiet</a><a href="/krok-2">Krok 2: dane</a><a href="/krok-3">Krok 3: podsumowanie</a></div>
+  <img src="baner-promocja.svg" alt="Promocja" width="600" height="150">
+  <img src="logo-sklep.svg" alt="Sklep Testowy — logo" width="240" height="80">
+</section>
+<div class="orient-msg">Obróć urządzenie poziomo, aby korzystać ze strony.</div>
 <div class="trap"><label>Kod polecający <input id="trap1"></label> <label>Kod zniżki <input id="trap2"></label></div>
 
 <script>
@@ -272,6 +288,8 @@
   });
   document.getElementById("form-bad").addEventListener("submit", (e) => { e.preventDefault(); const t = document.getElementById("fb-tel"); if (!/^\d{9}$/.test(t.value)) t.style.border = "2px solid #d00"; });
   document.getElementById("form-srv").addEventListener("submit", (e) => { e.preventDefault(); fetch("/api/zapytanie", { method: "POST", body: new FormData(e.target) }).catch(() => {}); });
+  // 2.5.2: akcja już przy naciśnięciu przycisku myszy (nie da się wycofać, odsuwając kursor)
+  document.getElementById("fav-down").addEventListener("mousedown", () => { const m = document.getElementById("fav-msg"); m.textContent = m.textContent ? "" : "Dodano do ulubionych"; });
   // pułapka klawiatury: Tab i Shift+Tab przeskakują tylko między dwoma polami, Esc nic nie robi
   const trap = [...document.querySelectorAll(".trap input")];
   trap.forEach((t, i) => t.addEventListener("keydown", (e) => { if (e.key === "Tab") { e.preventDefault(); trap[(i + 1) % 2].focus(); } }));

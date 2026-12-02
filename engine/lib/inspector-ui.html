@@ -248,7 +248,7 @@
       <label class="switch"><input type="checkbox" data-media="colorScheme" data-on="dark" data-off="light"> Tryb ciemny</label></div>
       <p class="hint">Wysoki kontrast działa jak w Windows: ikony z tła CSS i obrysy z box-shadow znikają. Przy ograniczeniu ruchu animacje powinny ustać (2.3.3).</p></fieldset></div>
     <div class="glass card"><fieldset><legend>Szerokość okna</legend><div class="opts" id="widths"></div>
-      <p class="hint">320 px ≈ powiększenie 400% (1.4.10), 640 px ≈ 200% (1.4.4). Treść nie powinna wymagać przewijania w poziomie.</p></fieldset></div>
+      <p class="hint">320 px ≈ powiększenie 400% (1.4.10), 640 px ≈ 200% (1.4.4). Treść nie powinna wymagać przewijania w poziomie. Telefon pionowo i poziomo: strona musi działać w obu orientacjach (1.3.4).</p></fieldset></div>
     <div class="glass card"><fieldset><legend>Tekst</legend><label class="switch"><input type="checkbox" id="spacing"> Odstępy tekstu z WCAG 1.4.12</label>
       <p class="hint">Interlinia 1,5 · litery 0,12 em · słowa 0,16 em · akapity 2 em. Szukaj uciętego lub nachodzącego tekstu.</p></fieldset></div>
     <div class="glass card"><fieldset><legend>Nakładki na stronie</legend><div class="switches">
@@ -269,6 +269,9 @@
           <button type="button" class="btn sm" id="pt-trap">Pułapki klawiatury</button>
           <button type="button" class="btn sm" id="pt-audio">Dźwięk</button>
           <button type="button" class="btn sm" id="pt-cons">Porównaj z podstronami</button>
+          <button type="button" class="btn sm" id="pt-orient">Orientacja</button>
+          <button type="button" class="btn sm" id="pt-order">Kolejność (CSS)</button>
+          <button type="button" class="btn sm" id="pt-ocr">Obrazy tekstu (OCR)</button>
         </div>
         <div id="pagetests" class="stack"><p class="hint">Pułapka: przejście Tabem i próba wyjścia (Esc, Shift+Tab) — 2.1.2. Dźwięk: czy coś gra samo ponad 3 s — 1.4.2. Podstrony: kolejność menu, nazwy linków i położenie pomocy na 3 podstronach — 3.2.3, 3.2.4, 3.2.6.</p></div>
       </div>
@@ -463,6 +466,22 @@ window.render = function (d) {
         : h("p", { class: "hint" }, "Wysyła formularz z pustymi i błędnymi polami przy zablokowanej sieci (nic nie wychodzi ze strony), potem przywraca wartości pól."),
     ));
   }
+  const pc = d.pointer, oc = d.ocr;
+  if (interactive) groups.push(h("div", { class: "group" },
+    h("div", { class: "group-h" }, h("h3", {}, "Rezygnacja ze wskazania · 2.5.2"), h("button", { type: "button", class: "btn sm", onclick: () => ui("pointer") }, pc ? "Testuj ponownie" : "Naciśnij i odsuń")),
+    pc ? (pc.verdict === "external" ? h("p", { class: "hint" }, "Link do programu zewnętrznego (tel:, mailto:) — testu nie uruchomiono.") : pc.verdict === "covered" ? h("p", { class: "warn" }, `Element jest zasłonięty: ${pc.covered}`) : h("div", { class: "tiles" },
+      tile("Przy naciśnięciu", pc.atDown && pc.atDown.length ? "akcja!" : "nic", pc.atDown && pc.atDown.length ? "bad" : "ok", (pc.atDown || []).join("; ") || null),
+      tile("Po puszczeniu poza elementem", pc.after && pc.after.length ? "akcja!" : "nic", pc.after && pc.after.length ? "bad" : "ok", (pc.after || []).join("; ") || null),
+      tile("Wynik", pc.verdict === "ok" ? "można się wycofać" : "nie da się anulować", pc.verdict === "ok" ? "ok" : "bad")))
+      : h("p", { class: "hint" }, "Naciska przycisk myszy na elemencie, odsuwa kursor daleko i dopiero tam puszcza. Poprawnie nic się nie dzieje."),
+  ));
+  if ((d.ctx && d.ctx.image) || oc) groups.push(h("div", { class: "group" },
+    h("div", { class: "group-h" }, h("h3", {}, "Tekst w obrazie (OCR) · 1.4.5"), h("button", { type: "button", class: "btn sm", onclick: () => ui("ocr", "element") }, oc ? "Rozpoznaj ponownie" : "Rozpoznaj tekst")),
+    oc ? (oc.error ? h("p", { class: "warn" }, oc.error) : h("div", { class: "tiles" },
+      tile("Tekst w obrazie", oc.hasText ? "jest" : "nie znaleziono", oc.hasText ? "warn" : "ok", oc.text || null),
+      oc.hasText ? tile("Tekst alternatywny", oc.alt === null ? "brak" : oc.alt === "" ? "dekoracja (pusty)" : `${Math.round((oc.altCoverage || 0) * 100)}% słów`, (oc.altCoverage || 0) >= 0.5 ? "ok" : "bad", oc.alt ? `„${oc.alt}”` : null) : null))
+      : h("p", { class: "hint" }, "Rozpoznaje tekst w obrazie (Tesseract, polski i angielski) i porównuje go z tekstem alternatywnym. Logotypy są pomijane."),
+  ));
   groups.push(h("div", { class: "group" },
     h("div", { class: "group-h" }, h("h3", {}, "Wskaźnik fokusu · 2.4.7 / 2.4.13"), h("button", { type: "button", class: "btn sm", onclick: () => ui("measureFocus") }, f ? "Zmierz ponownie" : "Zmierz")),
     f ? (f.error ? h("p", { class: "warn" }, f.error) : [h("div", { class: "tiles" },
@@ -566,7 +585,7 @@ $("logclear").addEventListener("click", () => { $("log").replaceChildren(); logN
 // ---- symulacje ----
 const VISION = [["none", "Normalne"], ["protanopia", "Protanopia"], ["deuteranopia", "Deuteranopia"], ["tritanopia", "Tritanopia"],
   ["achromatopsia", "Bez kolorów"], ["blurredVision", "Nieostre widzenie"], ["reducedContrast", "Obniżony kontrast"]];
-const WIDTHS = [[0, "Bez zmian"], [640, "640 px · 200%"], [320, "320 px · 400%"]];
+const WIDTHS = [[0, "Bez zmian"], [640, "640 px · 200%"], [320, "320 px · 400%"], ["p", "Telefon pionowo"], ["l", "Telefon poziomo"]];
 const simActive = new Set();
 const markSim = (key, on) => { if (on) simActive.add(key); else simActive.delete(key); $("simcount").hidden = !simActive.size; $("simcount").textContent = String(simActive.size); };
 for (const [v, label] of VISION) $("vision").append(h("label", { class: "choice" }, h("input", { type: "radio", name: "vision", value: v, checked: v === "none", onchange: () => { ui("vision", v); markSim("vision", v !== "none"); } }), label));
@@ -606,6 +625,18 @@ window.renderPageTests = function (t) {
     const n = c.none ? null : c.order.length + c.names.length + c.help.filter((x) => x.other).length;
     tiles.push(tile("Spójność · 3.2.3 / 3.2.4 / 3.2.6", c.none ? "nie sprawdzono" : n ? `${n} niespójności` : "spójne", c.none ? "warn" : n ? "bad" : "ok", c.none || `porównano: ${c.pages.join(", ")}`));
   }
+  if (t.orientation) {
+    const o = t.orientation, bad = o.verdict === "blocked-portrait" ? "pionowo" : o.verdict === "blocked-landscape" ? "poziomo" : null;
+    tiles.push(tile("Orientacja · 1.3.4", o.verdict === "ok" ? "działa w obu" : bad ? `nie działa ${bad}` : "błąd testu", o.verdict === "ok" ? "ok" : "bad",
+      bad && o[bad] ? (o[bad].message ? `komunikat: „${o[bad].message}”` : o[bad].rotated ? "strona obrócona o 90°" : `${o[bad].interactive} kontrolek zamiast ${o[bad === "pionowo" ? "poziomo" : "pionowo"].interactive}`) : o.pionowo ? `pionowo ${o.pionowo.interactive}, poziomo ${o.poziomo.interactive} kontrolek` : null));
+  }
+  if (t.order) tiles.push(tile("Kolejność zmieniona CSS · 1.3.2", t.order.length ? `${t.order.length} kontenerów` : "brak", t.order.length ? "warn" : "ok",
+    t.order.slice(0, 2).map((c) => `${c.how}: ${c.visual.join(" → ")}`).join(" · ") || null));
+  if (t.ocr) {
+    const L = t.ocr.list || [];
+    tiles.push(tile("Obrazy tekstu · 1.4.5", t.ocr.error ? "pominięto" : `${L.filter((r) => r.hasText).length} z ${L.length} z tekstem`, t.ocr.error ? "warn" : L.some((r) => r.hasText) ? "warn" : "ok",
+      t.ocr.error || L.filter((r) => r.hasText).slice(0, 3).map((r) => `„${r.text.slice(0, 50)}”`).join(" · ") || null));
+  }
   box.append(h("div", { class: "tiles" }, tiles));
   const c = t.consistency;
   if (c && !c.none && (c.order.length || c.names.length || c.help.some((x) => x.other))) {
@@ -619,6 +650,9 @@ window.renderPageTests = function (t) {
 $("pt-trap").addEventListener("click", () => ui("trap"));
 $("pt-audio").addEventListener("click", () => ui("audio"));
 $("pt-cons").addEventListener("click", () => ui("consistency"));
+$("pt-orient").addEventListener("click", () => ui("orientation"));
+$("pt-order").addEventListener("click", () => ui("order"));
+$("pt-ocr").addEventListener("click", () => ui("ocr", "page"));
 $("scan").addEventListener("click", () => { $("status").textContent = "Skanowanie strony… (kilkanaście sekund)"; ui("scan"); });
 
 // ---- zakładki (strzałki ←/→, Home/End) ----

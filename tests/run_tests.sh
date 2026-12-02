@@ -10,6 +10,11 @@ if [ ! -f "${WCAG_WAVE_EXT:-$DIR/../engine/vendor/wave}/manifest.json" ]; then
     echo "✗ Brak wtyczki WAVE (engine/vendor/wave lub WCAG_WAVE_EXT) — testy porównują też wyniki WAVE. Zob. README."
     exit 2
 fi
+# Oczekiwane wyniki zakładają też OCR (obrazy tekstu, 1.4.5) — potrzebny tesseract z językiem polskim
+if ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>/dev/null | grep -qx pol; then
+    echo "✗ Brak programu tesseract z językiem polskim — testy porównują też OCR (sudo dnf install tesseract tesseract-langpack-pol)."
+    exit 2
+fi
 OUT="$(mktemp -d)"
 PORT="${PORT:-8765}"
 
