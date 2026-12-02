@@ -1625,6 +1625,18 @@ export function pageLib() {
     } finally { teardown(); }
   }
 
+  // ---------------- Fakty o stronie do oceny „nie dotyczy” w sekcji zgodności ----------------
+  function pageFacts() {
+    const q = (s) => [...document.querySelectorAll(s)];
+    const outside = (e) => !isConsentEl(e) && !flatClosest(e, isConsentEl);
+    const images = q('img, svg[role="img"], [role="img"], input[type="image"], canvas, area, object, embed').filter((e) => (visEl(e) || e.tagName === "AREA") && outside(e)).length;
+    const media = q("video, audio").length + q("iframe").filter((f) => /youtube|youtu\.be|vimeo|dailymotion|wistia|twitch|spotify|soundcloud|player/i.test(f.src || "")).length;
+    const controls = q('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea, [contenteditable="true"], [role="textbox"], [role="combobox"], [role="listbox"], [role="spinbutton"], [role="slider"], [role="checkbox"], [role="radio"], [role="switch"]')
+      .filter((e) => visEl(e) && outside(e)).length;
+    const passwords = q('input[type="password"]').filter(visEl).length;
+    return { images, media, controls, passwords, search: !!document.querySelector('[role="search"], input[type="search"]'), lang: document.documentElement.getAttribute("lang") || "" };
+  }
+
   // ---------------- 3.3.1 / 3.3.3 — formularze: wysyłka z błędami (sieć blokowana po stronie Node) ----------------
   const TEXTY = (f) => (f.tagName === "TEXTAREA") || (f.tagName === "INPUT" && !/^(hidden|submit|button|image|reset|checkbox|radio|file|range|color)$/i.test(f.type || "text"));
   const PAY_RE = /card|karta|cvv|cvc|iban|blik|ccnum|cc-|numer konta|expiry|exp-?date/i;
@@ -1846,7 +1858,7 @@ export function pageLib() {
     inspectEl, deepActive, actState, actFocus, actPoint, activationCandidates, noiseWatch,
     announceStart, announceStop, activeRef, refEl2, dialogList, dialogInfo, focusInside, dialogClose,
     widgetCandidates, widgetState, widgetFocus, audioScan, siteSignature,
-    formCandidates, formPrepare, formSubmit, formResult, formRestore, hasServiceWorker,
+    formCandidates, formPrepare, formSubmit, formResult, formRestore, hasServiceWorker, pageFacts,
     lastButton: null, _consentEls: consentEls,
   };
   return true;

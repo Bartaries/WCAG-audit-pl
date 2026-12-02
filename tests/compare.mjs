@@ -19,6 +19,7 @@ const snapshot = (d) => {
     headingCount: d.headings.length,
     consentClosed: d.consent ? d.consent.closed : null,
     tabSteps: d.tabSteps,
+    conformance: d.conformance || {},
     findings: Object.fromEntries(Object.entries(findings).sort()),
   };
 };
@@ -35,6 +36,11 @@ const errors = [];
 for (const k of ["firstHeading", "headingCount", "consentClosed", "tabSteps"]) {
   if (JSON.stringify(exp[k]) !== JSON.stringify(cur[k])) errors.push(`${k}: oczekiwano ${JSON.stringify(exp[k])}, jest ${JSON.stringify(cur[k])}`);
 }
+// Zgodność kryterium po kryterium: żadne kryterium nie może po cichu zmienić stanu (OK/NOK/do weryfikacji/N/D/nie badane)
+for (const [sc, st] of Object.entries(exp.conformance || {})) {
+  if (cur.conformance[sc] !== st) errors.push(`zgodność ${sc}: oczekiwano ${st}, jest ${cur.conformance[sc] ?? "brak"}`);
+}
+for (const sc of Object.keys(cur.conformance)) if (exp.conformance && !(sc in exp.conformance)) errors.push(`zgodność: nowe kryterium ${sc}`);
 for (const [k, n] of Object.entries(exp.findings)) {
   if (!(k in cur.findings)) errors.push(`BRAK zgłoszenia ${k} (oczekiwano ${n})`);
   else if (cur.findings[k] !== n) errors.push(`${k}: oczekiwano ${n}, jest ${cur.findings[k]}`);

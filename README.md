@@ -17,6 +17,21 @@ w prawdziwej przeglądarce, po zamknięciu banera cookies, z klawiatury i przy r
 | **Testy zachowania** | zasłonięty fokus (2.4.11), elementy obsługiwane tylko myszą (także React/Vue), ruch bez pauzy (2.2.2), działanie linku „przejdź do treści”, skróty jednoklawiszowe (2.1.4), blokada wklejania hasła (3.3.8), **aktywacja klawiaturą** — czy Enter/Spacja na wyzwalaczach („Kliknij, aby dowiedzieć się więcej”, rozwiń, menu) faktycznie coś pokazują, w porównaniu z kliknięciem i najechaniem myszą (2.1.1, 1.4.13); czy czytnik **dowie się o zmianie** (komunikat `aria-live`, stan ARIA, fokus — 4.1.3) i czy `aria-expanded` zgadza się z widokiem (4.1.2); **okna dialogowe** — fokus wchodzi do okna, Tab nie ucieka, Esc zamyka, fokus wraca (2.4.3, 2.1.2); **pułapka klawiatury** z próbą wyjścia Tab / Esc / Shift+Tab (2.1.2); **strzałki w widżetach** — zakładki, menu, listy (2.1.1); **błędy formularzy** — wysyłka z pustymi/błędnymi polami przy zablokowanej sieci (3.3.1, 4.1.3); **dźwięk odtwarzany automatycznie** (1.4.2); opcjonalnie **spójność z podstronami** — kolejność menu, nazwy linków, położenie pomocy (3.2.3, 3.2.4, 3.2.6) |
 | **Testy wizualne** | widoczność fokusu (porównanie pikseli, 2.4.7), szerokość 320/640 px (1.4.10, 1.4.4), odstępy tekstu (1.4.12), kontrast pól formularzy (1.4.11), dymki (1.4.13), zmiana kontekstu przy fokusie (3.2.1) |
 
+Na początku raportu jest sekcja **„Zgodność z WCAG 2.2 — kryterium po kryterium”**: każde kryterium wybranego poziomu
+(AAA zwinięte, informacyjnie) z wynikiem i podstawą (linki do zgłoszeń):
+
+| Wynik | Kiedy |
+| :--- | :--- |
+| ❌ NOK | wykryto co najmniej jeden błąd przypisany do kryterium |
+| ✅ OK | kryterium jest w całości sprawdzane automatycznie, test się wykonał i nic nie znalazł |
+| ⚠️ Do weryfikacji | skaner sprawdził część albo zgłosił element do oceny — resztę ocenia człowiek |
+| ➖ N/D | nie dotyczy — na stronie nie ma tego rodzaju treści (wideo, pól formularzy, logowania…) |
+| ⬜ Nie badane | skaner nie ma testu dla tego kryterium (albo test wyłączono) |
+
+Mapa pokrycia (które testy dotyczą którego kryterium i czy w całości) jest w `engine/lib/conformance.mjs`.
+W raporcie HTML filtr „⚠️ + ⬜” daje listę kryteriów do ręcznej weryfikacji. To wynik automatyczny — deklarację
+zgodności wystawia audytor.
+
 Wyniki silników są łączone: ten sam problem na tym samym elemencie pojawia się w raporcie raz, z polem
 **„wykryte przez: axe-core ✓ · WAVE ✓ · IBM ✓”**. Problemy, które nie łamią WCAG (nadmiarowość), są w osobnej sekcji poza oceną.
 
@@ -173,7 +188,8 @@ cd engine && npm run lint      # ESLint (m.in. niezdefiniowane zmienne)
 ```
 
 `tests/fixture.html` zawiera po jednej pułapce na każdą regułę oraz przypadki kontrolne, które **nie** mogą zostać zgłoszone.
-Każde zgłoszenie spoza `expected.json` oblewa test — tak wychodzą fałszywe alarmy.
+Każde zgłoszenie spoza `expected.json` oblewa test — tak wychodzą fałszywe alarmy. Test pilnuje też wyniku każdego kryterium w sekcji zgodności
+(OK / NOK / do weryfikacji / N/D / nie badane) — żadne nie może zmienić stanu po cichu.
 `UPDATE=1 tests/run_tests.sh` zapisuje bieżące wyniki jako oczekiwane (tylko po ręcznym sprawdzeniu różnic).
 Testy wymagają wtyczki WAVE.
 
@@ -194,6 +210,7 @@ engine/
   lib/activation.mjs      Enter/Spacja a mysz, ogłaszanie zmian, aria-expanded
   lib/dialogs.mjs         okna dialogowe;  lib/keyboard.mjs — pułapka klawiatury;  lib/widgets.mjs — strzałki w widżetach
   lib/forms.mjs           błędy formularzy (sieć zablokowana);  lib/consistency.mjs — spójność z podstronami
+  lib/conformance.mjs     zgodność kryterium po kryterium (mapa pokrycia 86 kryteriów WCAG 2.2)
   lib/visual.mjs          testy wizualne
   lib/report/             raport Markdown i HTML
   vendor/                 Mermaid (MIT); miejsce na wtyczkę WAVE

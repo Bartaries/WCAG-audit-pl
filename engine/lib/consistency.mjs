@@ -40,7 +40,7 @@ const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
 const shortUrl = (u) => { try { const x = new URL(u); return x.pathname || "/"; } catch { return u; } };
 
 export function compareConsistency(main, subs) {
-  const res = { pages: [main, ...subs].map((s) => shortUrl(s.url)), order: [], names: [], help: [], helpNote: null };
+  const res = { pages: [main, ...subs].map((s) => shortUrl(s.url)), order: [], names: [], help: [], helpNote: null, hasHelp: !!main.help };
   for (const r of main.regions) {
     const paths = r.links.map((l) => l.path);
     for (const s of subs) {

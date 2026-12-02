@@ -54,6 +54,7 @@ import { testDialog } from "./lib/dialogs.mjs";
 import { testWidgetKeys } from "./lib/widgets.mjs";
 import { testFormErrors } from "./lib/forms.mjs";
 import { collectSubpages, compareConsistency } from "./lib/consistency.mjs";
+import { buildConformance, labelFindings } from "./lib/conformance.mjs";
 import { srFindings } from "./lib/rules/sr.mjs";
 import { srSimulation } from "./lib/sr-simulation.mjs";
 import { testActivation } from "./lib/activation.mjs";
@@ -325,6 +326,7 @@ if (behavior && behavior.mouse.length) {
 console.log("-> Obserwacja ruchu i automatycznych zmian na stronie (7 s bez interakcji)...");
 const motion = await page.evaluate((ms) => window.__wa.motionWatch(ms), 7000).catch((e) => { console.warn(`   motionWatch: ${e.message}`); return []; });
 const audio = await page.evaluate(() => window.__wa.audioScan()).catch(() => []);
+const facts = await page.evaluate(() => window.__wa.pageFacts()).catch(() => ({}));
 const finalUrl = page.url();
 const httpStatus = response ? response.status() : null;
 const headings = headingAnalysis(own);
@@ -500,7 +502,13 @@ errorsAll.forEach((f) => { sevCount[f.severity] = (sevCount[f.severity] || 0) + 
 // ---------------------------------------------------------------------------
 // Raport
 // ---------------------------------------------------------------------------
-const R = { finalUrl, errorsAll, sevCount, opts, own, httpStatus, viewport, consent, consentReport, axeMain, warningsAll, axeReview, behaviorAll, sr, qualityAll, headings, shotStats, waveLoaded, waveRes, ibmRes, enginesRan, ownErrors, axeErrors, lang, headingFindings, ownWarnings, consentHeadings, consentFindings, srAll, behavior, motion, skipTests, shortcuts, shotsDir, visual, visualAll, activation, dyn: { widgets, dialogs, forms, audio, consistency } };
+const R = { finalUrl, errorsAll, sevCount, opts, own, httpStatus, viewport, consent, consentReport, axeMain, warningsAll, axeReview, behaviorAll, sr, qualityAll, headings, shotStats, waveLoaded, waveRes, ibmRes, enginesRan, ownErrors, axeErrors, lang, headingFindings, ownWarnings, consentHeadings, consentFindings, srAll, behavior, motion, skipTests, shortcuts, shotsDir, visual, visualAll, activation, dyn: { widgets, dialogs, forms, audio, consistency }, facts };
+// Zgodność kryterium po kryterium (te same numery zgłoszeń co w sekcjach raportu)
+R.conformance = buildConformance({
+  level: opts.level, labeled: labelFindings(R),
+  ctx: { facts, sr, visual, shortcuts, audio, motion, consistency: consistency && !consistency.none ? consistency : null,
+    ran: { sr: !!(sr && sr.steps), visual: !!opts.visual, consistency: !!(consistency && !consistency.none), forms: !!opts.forms } },
+});
 let { md, srTxtPath, readoutText, tabText, now, hostname } = buildMarkdown(R);
 const summaryLine = `Błędy: ${errorsAll.length} reguł / ${Object.values(sevCount).reduce((a, b) => a + b, 0)} wystąpień · „to zależy”: ${warningsAll.length} · do weryfikacji (axe): ${axeReview.length} · nagłówki strony: ${headings.page.length}`;
 
@@ -517,6 +525,7 @@ if (opts.json) {
     headings: headings.page.map((h) => `H${h.level} ${h.name}`),
     consent: consent ? { vendor: consent.vendor, closed: consentReport.closed } : null,
     tabSteps: sr && sr.steps ? sr.steps.length : null,
+    conformance: Object.fromEntries(R.conformance.map((r) => [r.sc, r.status])),
     findings: [
       ...pack(ownErrors, "1"), ...pack(axeErrors, "2"), ...pack(headingFindings, "3"), ...pack(ownWarnings, "4"),
       ...pack(axeReview, "4-review"), ...pack(qualityAll, "5"), ...pack(consentFindings, "6"), ...pack(srAll, "7"), ...pack(behaviorAll, "8"), ...pack(visualAll, "9"),

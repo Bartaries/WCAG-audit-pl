@@ -2,6 +2,7 @@ import { join, basename } from "node:path";
 import { SEV_ICON, SEV_PL, scLabel, plural, loc, normTxt, occ } from "../wcag.mjs";
 import { WAVE_CATEGORIES, WAVE_PL } from "../engines/wave.mjs";
 import { byLine } from "../merge.mjs";
+import { renderConformance } from "../conformance.mjs";
 
 // R: wszystkie dane z przebiegu audytu (zob. wcag_auditor.mjs)
 export function buildMarkdown(R) {
@@ -172,6 +173,8 @@ if (shotStats.map) {
   md += `<details>\n<summary><b>🗺️ Mapa błędów na całej stronie</b> (numery jak w sekcjach 1–3)</summary>\n\n`;
   md += `![Zrzut całej strony z obwiedzionymi elementami, w których wykryto błędy, i numerami błędów](${shotStats.map})\n\n</details>\n\n`;
 } else if (shotStats.mapNote) md += `_Mapa błędów: ${esc(shotStats.mapNote)}._\n\n`;
+
+if (R.conformance) md += renderConformance(R.conformance, opts.level, esc);
 
 md += `## 🌐 WAVE (WebAIM)\n\n`;
 if (waveRes && !waveRes.error) {

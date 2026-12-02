@@ -33,7 +33,9 @@ export async function writeHtml(R) {
       heading({ tokens, depth }) {
         const inner = this.parser.parseInline(tokens);
         const plain = inner.replace(/<[^>]+>/g, "");
-        const id = slug(plain);
+        // zgłoszenia „[Z#18] …” — stała kotwica f-z18 (linki z sekcji zgodności)
+        const fm = /^\[([A-Z]?#\d+)\]/.exec(plain);
+        const id = fm ? `f-${fm[1].replace("#", "").toLowerCase()}` : slug(plain);
         if (depth === 2) toc.push({ id, text: plain });
         return `<h${depth} id="${id}">${inner}</h${depth}>\n`;
       },
@@ -118,6 +120,10 @@ details{margin:12px 0;padding:8px 12px;border:1px solid var(--line);border-radiu
 summary{cursor:pointer;font-weight:600}
 figure.diagram{margin:16px 0;padding:12px;background:#fff;border:1px solid var(--line);border-radius:8px;overflow-x:auto}
 pre.mermaid{background:#fff;color:#1d1d1f;margin:0}
+.cf-filter{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 4px}
+.cf-filter button{font:inherit;font-size:14px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;min-height:32px}
+.cf-filter button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.cf-filter [role="status"]{font-size:14px;color:var(--muted)}
 .theme-toggle{float:right;font:inherit;font-size:14px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
 @media (max-width:900px){.layout{grid-template-columns:1fr;padding:16px}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:0 0 12px}}
 @media print{nav.toc,.theme-toggle,.skip{display:none}.layout{display:block}details{border:0}details>*{display:block}}
@@ -144,6 +150,26 @@ ${body}
   function sync(){var d=dark();b.setAttribute("aria-pressed",d?"true":"false");b.textContent=d?"Tryb jasny":"Tryb ciemny"}
   b.addEventListener("click",function(){r.dataset.theme=dark()?"light":"dark";sync()});sync();
   try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",sync)}catch(e){}
+})();
+// Sekcja zgodności: filtr wyników (np. tylko ⚠️ i ⬜ — lista do ręcznej weryfikacji)
+(function(){
+  var h=[].slice.call(document.querySelectorAll("h2")).find(function(x){return /^zgodnosc-z-wcag/.test(x.id)});
+  if(!h)return;
+  var rows=[],n=h.nextElementSibling;
+  while(n&&n.tagName!=="H2"){[].forEach.call(n.querySelectorAll?n.querySelectorAll("tbody tr"):[],function(tr){if(tr.cells.length===4&&/^[0-9]\.[0-9]+\.[0-9]+ /.test(tr.cells[0].textContent)){tr.cells[2].style.whiteSpace="nowrap";rows.push(tr)}});n=n.nextElementSibling}
+  if(!rows.length)return;
+  var F=[["Wszystkie",null],["❌ NOK",["❌"]],["⚠️ Do weryfikacji",["⚠"]],["⬜ Nie badane",["⬜"]],["⚠️ + ⬜ (do pracy ręcznej)",["⚠","⬜"]],["✅ OK",["✅"]],["➖ N/D",["➖"]]];
+  var bar=document.createElement("div");bar.className="cf-filter";bar.setAttribute("role","group");bar.setAttribute("aria-label","Filtr wyników zgodności");
+  var st=document.createElement("span");st.setAttribute("role","status");
+  function apply(btn,re){
+    [].forEach.call(bar.querySelectorAll("button"),function(b){b.setAttribute("aria-pressed",b===btn?"true":"false")});
+    var shown=0;rows.forEach(function(tr){var t=tr.cells[2].textContent.trim();var ok=!re||re.some(function(p){return t.indexOf(p)===0});tr.hidden=!ok;if(ok)shown++});
+    st.textContent="Widoczne kryteria: "+shown+" z "+rows.length;
+  }
+  F.forEach(function(f,i){var b=document.createElement("button");b.type="button";b.textContent=f[0];b.addEventListener("click",function(){apply(b,f[1])});bar.appendChild(b);if(i===0)b.setAttribute("aria-pressed","true")});
+  bar.appendChild(st);
+  h.parentNode.insertBefore(bar,h.nextSibling);
+  apply(bar.querySelector("button"),null);
 })();
 function initMermaid(){
   if(!window.mermaid||window.__mmDone)return;window.__mmDone=true;
