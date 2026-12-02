@@ -14,7 +14,7 @@ w prawdziwej przeglądarce, po zamknięciu banera cookies, z klawiatury i przy r
 | **Baner cookies** | wykrywa CMP (np. Didomi, OneTrust, Cookiebot), bada go osobno i zamyka przed audytem strony |
 | **Symulacja czytnika ekranu** | drzewo dostępności Chrome + prawdziwe przejście klawiszem Tab: co i w jakiej kolejności usłyszy użytkownik czytnika (to symulacja, nie NVDA) |
 | **Nadmiarowość i nadużycia ARIA** | `aria-label` powtarzający tekst, słowo roli w nazwie, stan wpisany w nazwę, zbędny `title`, linki „do tej samej strony”, teksty w innym języku (3.1.2) |
-| **Testy zachowania** | zasłonięty fokus (2.4.11), elementy obsługiwane tylko myszą (także React/Vue), ruch bez pauzy (2.2.2), działanie linku „przejdź do treści”, skróty jednoklawiszowe (2.1.4), blokada wklejania hasła (3.3.8), **aktywacja klawiaturą** — czy Enter/Spacja na wyzwalaczach („Kliknij, aby dowiedzieć się więcej”, rozwiń, menu) faktycznie coś pokazują, w porównaniu z kliknięciem i najechaniem myszą (2.1.1, 1.4.13); czy czytnik **dowie się o zmianie** (komunikat `aria-live`, stan ARIA, fokus — 4.1.3) i czy `aria-expanded` zgadza się z widokiem (4.1.2); **okna dialogowe** — fokus wchodzi do okna, Tab nie ucieka, Esc zamyka, fokus wraca (2.4.3, 2.1.2); **pułapka klawiatury** z próbą wyjścia Tab / Esc / Shift+Tab (2.1.2); **strzałki w widżetach** — zakładki, menu, listy (2.1.1); **błędy formularzy** — wysyłka z pustymi/błędnymi polami przy zablokowanej sieci (3.3.1, 4.1.3); **dźwięk odtwarzany automatycznie** (1.4.2); opcjonalnie **spójność z podstronami** — kolejność menu, nazwy linków, położenie pomocy (3.2.3, 3.2.4, 3.2.6) |
+| **Testy zachowania** | zasłonięty fokus (2.4.11), elementy obsługiwane tylko myszą (także React/Vue), ruch bez pauzy (2.2.2), działanie linku „przejdź do treści”, skróty jednoklawiszowe (2.1.4), blokada wklejania hasła (3.3.8), **aktywacja klawiaturą** — czy Enter/Spacja na wyzwalaczach („Kliknij, aby dowiedzieć się więcej”, rozwiń, menu) faktycznie coś pokazują, w porównaniu z kliknięciem i najechaniem myszą (2.1.1, 1.4.13); czy czytnik **dowie się o zmianie** (komunikat `aria-live`, stan ARIA, fokus — 4.1.3) i czy `aria-expanded` zgadza się z widokiem (4.1.2); **okna dialogowe** — fokus wchodzi do okna, Tab nie ucieka, Esc zamyka, fokus wraca (2.4.3, 2.1.2); **pułapka klawiatury** z próbą wyjścia Tab / Esc / Shift+Tab (2.1.2); **strzałki w widżetach** — zakładki, menu, listy (2.1.1); **błędy formularzy** — wysyłka z pustymi/błędnymi polami przy zablokowanej sieci (3.3.1, 4.1.3); **dźwięk odtwarzany automatycznie** (1.4.2); opcjonalnie **spójność z podstronami** — kolejność menu, nazwy linków, położenie pomocy (3.2.3, 3.2.4, 3.2.6); **dane kontaktowe przy Tabie** — numery telefonów, adresy e-mail i kody, które czytnik ogłosi jako sam „link, 601 110 000”: bez kontekstu albo nierozróżnialne między sobą (ten sam nagłówek i region, podział tylko wizualny — tekst wyglądający jak nagłówek) (2.4.4, 1.3.1) |
 | **Testy wizualne** | widoczność fokusu (porównanie pikseli, 2.4.7), szerokość 320/640 px (1.4.10, 1.4.4), odstępy tekstu (1.4.12), kontrast pól formularzy (1.4.11), dymki (1.4.13), zmiana kontekstu przy fokusie (3.2.1) |
 
 Na początku raportu jest sekcja **„Zgodność z WCAG 2.2 — kryterium po kryterium”**: każde kryterium wybranego poziomu
@@ -66,7 +66,7 @@ Każdy audyt trafia do własnego katalogu, np. `Raports/www.example.com_AA_2026-
 ```text
 raport.html    raport do czytania i wysłania (zrzuty w środku, diagramy, spis treści)
 raport.md      ten sam raport w Markdown
-czytnik.txt    pełny zapis symulacji czytnika ekranu
+czytnik.txt    pełny zapis symulacji czytnika ekranu (przy krokach Tab: zmiana regionu i nagłówka — co czytnik ogłosi, a co przemilczy)
 zrzuty/        zrzuty ekranu z zaznaczonymi problemami (dla wersji Markdown)
 assets/        kopia Mermaid — diagramy działają bez internetu
 ```
@@ -150,7 +150,8 @@ a panel odświeża się sam, gdy wybrany element się zmieni.
 
 Dla wybranego elementu inspektor pokazuje:
 
-- **co powie czytnik ekranu** (rola, nazwa, opis, stany — z drzewa dostępności Chrome),
+- **co powie czytnik ekranu** (rola, nazwa, opis, stany — z drzewa dostępności Chrome) i **kontekst**: region, nagłówek
+  sekcji (przy Tabie nieczytany), opis przy elemencie, a dla numerów i adresów — czy słychać tylko cyfry,
 - **problemy**: axe-core na żywo dla elementu i jego wnętrza, a po **„Skanuj stronę”** także WAVE i IBM Equal Access
   (plus lista wszystkich problemów strony z przyciskiem „Pokaż” przy każdym elemencie),
 - **pełny kod** (sformatowany, z opcją zwinięcia SVG i długich atrybutów, przycisk „Kopiuj”), selektor CSS i XPath,

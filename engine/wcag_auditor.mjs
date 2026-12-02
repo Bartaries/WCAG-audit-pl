@@ -48,7 +48,7 @@ import { runWave } from "./lib/engines/wave.mjs";
 import { runIbm } from "./lib/engines/ibm.mjs";
 import { createMerger } from "./lib/merge.mjs";
 import { ownFindings, headingAnalysis, langFinding } from "./lib/rules/own.mjs";
-import { qualityWcagFindings, qualityFindings, landmarkQuality } from "./lib/rules/quality.mjs";
+import { qualityWcagFindings, qualityFindings, landmarkQuality, phoneDigitsQuality } from "./lib/rules/quality.mjs";
 import { behaviorStaticFindings, behaviorPreFindings, behaviorPostFindings, activationFindings, activationSrFindings, dialogFindings, widgetFindings, audioFindings, formFindings, consistencyFindings } from "./lib/rules/behavior.mjs";
 import { testDialog } from "./lib/dialogs.mjs";
 import { testWidgetKeys } from "./lib/widgets.mjs";
@@ -468,7 +468,7 @@ const srAll = srFindings(sr, axeMain).map(applyLevel);
   behaviorAll.push(...activationFindings(activation).map(applyLevel));
   behaviorAll.push(...[...activationSrFindings(activation), ...dialogFindings(dialogs), ...widgetFindings(widgets), ...audioFindings(audio), ...formFindings(forms), ...consistencyFindings(consistency)].map(applyLevel));
 }
-qualityAll.push(...landmarkQuality(sr));
+qualityAll.push(...landmarkQuality(sr), ...phoneDigitsQuality(sr));
 // drugi przebieg łączenia: zgłoszenia powstałe po przejściu Tabem + pozostałe wyniki WAVE/IBM
 merger.confirm([...srAll, ...behaviorAll.filter((f) => !f.by), ...qualityAll.filter((f) => !f.by)]);
 {

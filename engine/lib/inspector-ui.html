@@ -368,8 +368,25 @@ function issueRow(i) {
       i.url ? h("a", { href: i.url, target: "_blank", rel: "noopener" }, "Opis reguły") : null));
 }
 
+// ---- kontekst elementu: region, nagłówek, opis — czego czytnik NIE powie przy Tabie ----
+const lmText = (c) => (c.landmark ? `${c.landmark.label}${c.landmark.name ? " „" + c.landmark.name + "”" : ""}` : "brak regionu");
+function ctxBlock(c) {
+  if (!c) return null;
+  const rowsC = [
+    ["Region", c.landmark ? lmText(c) : h("span", { class: "warn" }, "brak — czytnik nie powie, w jakiej części strony jesteś")],
+    ["Nagłówek sekcji", c.heading ? `„${c.heading}” — przy Tabie nieczytany` : h("span", { class: "warn" }, "brak w tym regionie")],
+  ];
+  if (c.kind) {
+    rowsC.push(["Rodzaj", `${c.kind} — czytnik nie ogłasza, że to ${c.kind === "e-mail" ? "adres e-mail" : c.kind === "kod" ? "kod do wybrania" : "numer telefonu"}`]);
+    rowsC.push(["Opis przy elemencie", c.local ? `„${c.local}”` : c.describedBy ? `opis: „${c.describedBy}”` : h("span", { class: "bad" }, "brak — słychać tylko cyfry / adres")]);
+    if (c.visual) rowsC.push(["Podział tylko na ekranie", h("span", { class: "bad" }, `„${c.visual}” wygląda jak nagłówek, ale nim nie jest`)]);
+    if (c.digitsRun) rowsC.push(["Wymowa", h("span", { class: "warn" }, "ciąg cyfr bez odstępów — czytnik przeczyta jako jedną liczbę")]);
+  }
+  return h("div", {}, h("p", { class: "meta", style: "margin:0 0 6px" }, "Kontekst (co czytnik powie albo przemilczy przy Tabie)"), rows(rowsC));
+}
+
 // ---- zakładka Element ----
-const ACT = { ok: ["działa z klawiatury", "ok"], "mouse-only": ["tylko myszą", "bad"], "hover-only": ["tylko po najechaniu", "bad"], nothing: ["brak efektu", "warn"], covered: ["zasłonięty — nie kliknięto", "warn"], unknown: ["nie sprawdzono", ""] };
+const ACT = { ok: ["działa z klawiatury", "ok"], "mouse-only": ["tylko myszą", "bad"], "hover-only": ["tylko po najechaniu", "bad"], nothing: ["brak efektu", "warn"], covered: ["zasłonięty — nie kliknięto", "warn"], external: ["link do programu zewnętrznego", ""], unknown: ["nie sprawdzono", ""] };
 const effect = (r) => (r && r.what.length ? r.what.join("; ") : null);
 window.render = function (d) {
   const p = $("p-el"); p.replaceChildren();
@@ -392,7 +409,7 @@ window.render = function (d) {
   ];
   p.append(card("voice", "Co powie czytnik ekranu", [
     h("div", { class: `speech${s.ignored ? " ignored" : ""}` }, h("span", { class: "lbl" }, "Czytnik"), s.ignored ? `cisza — element ignorowany (${(s.reasons || []).join(", ") || "ukryty"})` : (s.text || "—")),
-    h("div", { class: "tags" }, tags)]));
+    h("div", { class: "tags" }, tags), ctxBlock(x.ctx)]));
 
   const iss = [...(d.axe || []), ...(d.hits || [])];
   p.append(card("alert", `Problemy · ${iss.length}`, iss.length ? h("div", {}, iss.map(issueRow))
@@ -402,7 +419,7 @@ window.render = function (d) {
   const groups = [];
   groups.push(h("div", { class: "group" },
     h("div", { class: "group-h" }, h("h3", {}, "Aktywacja klawiaturą · 2.1.1"), h("button", { type: "button", class: "btn sm", onclick: () => ui("activation") }, a ? "Testuj ponownie" : "Testuj Enter i Spację")),
-    a ? (a.error ? h("p", { class: "warn" }, a.error) : h("div", { class: "tiles" },
+    a ? (a.error ? h("p", { class: "warn" }, a.error) : a.verdict === "external" ? h("p", { class: "hint" }, a.note) : h("div", { class: "tiles" },
       tile("Enter", a.enter && a.enter.what.length ? "działa" : "nic", a.enter && a.enter.what.length ? "ok" : "bad", effect(a.enter)),
       a.space ? tile("Spacja", a.space.what.length ? "działa" : "nic", a.space.what.length ? "ok" : "bad", effect(a.space)) : null,
       a.click ? tile("Kliknięcie myszą", a.click.what.length ? "działa" : "nic", a.click.what.length ? "" : "warn", effect(a.click)) : null,
@@ -518,13 +535,20 @@ window.render = function (d) {
 };
 
 // ---- dziennik ----
+let lastCtxKey = "";
 const LOGI = { audio: ["voice", "lost"], live: ["voice", "live"], focus: ["focus", ""], "focus-lost": ["alert", "lost"], state: ["switch", "state"], dialog: ["window", "dialog"] };
 window.logEvent = function (e) {
   if ($("logpause").checked) return;
   const tm = new Date(e.t || Date.now()).toLocaleTimeString("pl-PL");
   let what, detail;
   if (e.type === "live") { what = `Komunikat ${e.politeness === "assertive" ? "pilny" : "uprzejmy"}: „${e.text}”`; detail = (e.hidden ? "Region jest ukryty — czytnik może go nie ogłosić · " : "") + e.label; }
-  else if (e.type === "focus") { what = e.speak || e.label; detail = e.speak ? e.label : ""; }
+  else if (e.type === "focus") {
+    what = e.speak || e.label;
+    const c = e.ctx, key = c ? `${(c.path || []).join("/")}|${c.heading || ""}` : "";
+    const ctxNote = c && key !== lastCtxKey ? ` · ${c.landmark ? "region: " + lmText(c) : "poza regionami"}${c.heading ? ", pod nagłówkiem „" + c.heading + "” (nieczytany)" : ""}` : "";
+    lastCtxKey = key;
+    detail = (e.speak ? e.label : "") + ctxNote + (c && c.kind && !c.local && !c.describedBy ? " · ⚠ słychać tylko " + (c.kind === "e-mail" ? "adres" : "cyfry") : "");
+  }
   else if (e.type === "focus-lost") { what = `Fokus zgubiony — ${e.text}`; detail = `poprzednio: ${e.label}`; }
   else if (e.type === "state") { what = `${e.attr}: ${e.from ?? "∅"} → ${e.to ?? "∅"}`; detail = e.label; }
   else { what = e.text; detail = e.label; } // dialog, audio

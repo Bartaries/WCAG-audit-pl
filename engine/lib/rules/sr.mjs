@@ -81,6 +81,50 @@ export function srFindings(s, axeMain) {
     });
   }
 
+  // Dane kontaktowe (telefon, e-mail, kod) przy Tabie: czytnik mówi tylko „link, 601 110 000” — bez nagłówka i tekstu obok.
+  // Zgłaszamy, gdy kilka różnych numerów/adresów brzmi tak samo (ten sam nagłówek i region, brak tekstu przy elemencie)
+  // albo gdy numer nie ma żadnego kontekstu.
+  {
+    const lm = (c) => (c.landmark ? `${c.landmark.label}${c.landmark.name ? " „" + c.landmark.name + "”" : ""}` : "brak regionu");
+    const cand = s.steps.map((st, k) => [st, k + 1]).filter(([st]) => st.ctx && st.ctx.kind && !st.ctx.local && !st.ctx.describedBy && st.ax && !st.axIgnored);
+    const groups = new Map();
+    for (const [st, k] of cand) {
+      const key = `${st.ctx.kind}|${st.ctx.heading || ""}|${lm(st.ctx)}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push([st, k]);
+    }
+    const indistinct = [], bare = [];
+    for (const list of groups.values()) {
+      const names = new Set(list.map(([st]) => (st.ax.name || "").replace(/\s+/g, "")));
+      if (names.size >= 2) indistinct.push(...list);
+      else if (!list[0][0].ctx.heading) bare.push(...list);
+    }
+    const row = ([st, k]) => [String(k), st.ax.text, st.ctx.kind, `${st.ctx.heading ? "nagłówek „" + st.ctx.heading + "”" : "brak nagłówka"} · ${lm(st.ctx)}`,
+      st.ctx.visual ? `„${st.ctx.visual}” — wygląda jak nagłówek, ale nim nie jest` : "—"];
+    const head = ["Nr Tab", "Co słychać", "Rodzaj", "Kontekst dostępny dla czytnika", "Podział widoczny tylko na ekranie"];
+    const visualOnly = indistinct.filter(([st]) => st.ctx.visual).length;
+    if (indistinct.length) F.push({
+      id: "contact-indistinct", source: "own", kind: "warning", severity: "moderate",
+      title: `Numery / adresy kontaktowe nierozróżnialne dla czytnika — ${indistinct.length}×`,
+      sc: ["2.4.4", "1.3.1"],
+      what: `Przy przechodzeniu Tabem czytnik ogłasza tylko „link” i cyfry (albo adres). Kilka różnych numerów lub adresów ma ten sam kontekst dostępny dla czytnika — ten sam nagłówek i region, bez tekstu przy samym elemencie — więc brzmią tak samo jak „link, 601 110 000”.${visualOnly ? ` ${visualOnly} z nich ${visualOnly === 1 ? "jest rozróżniony" : "są rozróżnione"} tylko wizualnie: tekst nad numerem wygląda jak nagłówek, ale nim nie jest, więc czytnik go nie łączy z numerem.` : ""}`,
+      why: "Użytkownik czytnika słyszy ciąg cyfr: nie wie, że to telefon, do kogo dzwoni (np. klienci indywidualni czy firmy, infolinia czy serwis) ani czym różnią się kolejne numery. Czytniki nie ogłaszają, że link tel: dzwoni.",
+      fix: "Oznacz podział nagłówkami (<h3>Klienci indywidualni</h3> zamiast <span> o dużej czcionce) i dodaj opis do samego numeru: widoczny tekst w tym samym elemencie („Z komórki: 601 110 000”) albo aria-label=\"Klienci indywidualni, z komórki: 601 110 000\".",
+      table: { head, rows: indistinct.map(row) },
+      occurrences: indistinct.map(([st, k]) => ({ ...st, note: `Tab nr ${k}: ${st.ax.text}` })),
+    });
+    if (bare.length) F.push({
+      id: "contact-no-context", source: "own", kind: "warning", severity: "moderate",
+      title: `Numer / adres kontaktowy bez kontekstu — ${bare.length}×`,
+      sc: ["2.4.4", "1.3.1"],
+      what: "Przed tym numerem lub adresem nie ma nagłówka, a przy nim — żadnego tekstu ani opisu. Przy Tabie czytnik powie tylko „link” i cyfry (albo adres).",
+      why: "Użytkownik nie wie, że to telefon, czyj to numer ani do czego służy. W trybie przeglądania też nie znajdzie go nagłówkiem.",
+      fix: "Dodaj widoczny opis w tym samym elemencie („Infolinia: 22 123 45 67”) albo aria-label (np. „Zadzwoń na infolinię: 22 123 45 67”) i umieść dane kontaktowe w sekcji z nagłówkiem (np. w stopce pod nagłówkiem „Kontakt”).",
+      table: { head, rows: bare.map(row) },
+      occurrences: bare.map(([st, k]) => ({ ...st, note: `Tab nr ${k}: ${st.ax.text}` })),
+    });
+  }
+
   const mains = s.lists.landmarks.filter((l) => l.role === "main").length;
   if (mains !== 1) {
     F.push({

@@ -390,6 +390,107 @@ export function pageLib() {
   }
 
   // ---------------- Analiza semantyczna ----------------
+  // Tekst wyglądający jak nagłówek (rozmiar/waga/klasa), który nie jest nagłówkiem — używane w audycie i w kontekście kroków Tab
+  function pseudoHeading(el) {
+    if (!["P", "DIV", "SPAN", "STRONG", "B", "FONT"].includes(el.tagName)) return null;
+    const own = norm(Array.from(el.childNodes).filter((c) => c.nodeType === 3).map((c) => c.data).join(" "));
+    if (own.length < 3) return null;
+    const text = norm(el.innerText);
+    if (text.length < 3 || text.length > 100 || !/\p{L}{3,}/u.test(text)) return null;
+    if (el.querySelector("div,p,ul,ol,li,h1,h2,h3,h4,h5,h6,section,article,table,img,svg,button,a,input,select,textarea")) return null;
+    const cs = getComputedStyle(el);
+    const size = parseFloat(cs.fontSize) || 0;
+    const weight = parseInt(cs.fontWeight, 10) || 400;
+    const cls = typeof el.className === "string" ? el.className : "";
+    const headingClass = /(^|[\s_-])(h[1-6]|heading|headline|title|tytul|naglowek)([\s_-]|$)/i.test(cls);
+    const looksLikeHeading = size >= 24 || (size >= 18.66 && weight >= 700) || (headingClass && size >= 16 && weight >= 600);
+    if (!looksLikeHeading) return null;
+    if (flatClosest(el, (n) => ["heading", "link", "button", "tab", "menuitem", "option", "columnheader", "rowheader"].includes(getRole(n)) || ["LABEL", "LEGEND", "CAPTION", "SUMMARY", "TH"].includes(n.tagName))) return null;
+    if (!srVisible(el) || !onScreen(el)) return null;
+    return { text, size: cs.fontSize, weight: cs.fontWeight };
+  }
+
+  // Kontekst elementu z fokusem: region, najbliższy wcześniejszy nagłówek, tekst obok, opis, a dla danych kontaktowych
+  // (telefon, e-mail, kod) także „nagłówek” tylko wizualny. Przy Tabie czytnik mówi tylko nazwę elementu (i region,
+  // gdy się zmienia) — nagłówków i tekstu obok nie czyta.
+  const LANDMARK_PL = { banner: "nagłówek strony", navigation: "nawigacja", main: "główny", contentinfo: "stopka", complementary: "uzupełniający", region: "region", form: "formularz", search: "wyszukiwanie" };
+  const PHONE_RE = /^\+?[\d\s()\-./]+$/;
+  const SHORTCODE_RE = /^[*#][\d*#]{2,}$/;
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  let ctxCache = null;
+  function ctxLists(withVisual) {
+    const now = performance.now();
+    if (!ctxCache || now - ctxCache.t > 3000) ctxCache = { t: now, headings: [...document.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')].filter((h) => srVisible(h) && accName(h)), visual: null };
+    if (withVisual && !ctxCache.visual) ctxCache.visual = [...document.querySelectorAll("p,div,span,strong,b,font")].filter((e) => pseudoHeading(e));
+    return ctxCache;
+  }
+  // Rola regionu z tagu lub atrybutu (bez axe — działa też w trakcie przejścia Tabem)
+  const SECTIONING = "article,aside,main,nav,section";
+  function landmarkRole(n) {
+    const r = (n.getAttribute("role") || "").trim().split(/\s+/)[0];
+    if (r) return LANDMARK_PL[r] ? r : null;
+    switch (n.tagName) {
+      case "MAIN": return "main";
+      case "NAV": return "navigation";
+      case "ASIDE": return "complementary";
+      case "HEADER": return n.parentElement && n.parentElement.closest(SECTIONING) ? null : "banner";
+      case "FOOTER": return n.parentElement && n.parentElement.closest(SECTIONING) ? null : "contentinfo";
+      case "FORM": return "form";
+      case "SECTION": return "region";
+      case "SEARCH": return "search";
+      default: return null;
+    }
+  }
+  const landmarkOf = (el) => flatClosest(flatParent(el), (n) => { const r = landmarkRole(n); return !!r && (!["region", "form"].includes(r) || !!accName(n)); });
+  const precedes = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) && !a.contains(b);
+  function contactKind(el, name) {
+    const href = el.getAttribute ? el.getAttribute("href") || "" : "";
+    const digits = (name.match(/\d/g) || []).length;
+    if (PHONE_RE.test(name) && digits >= 7) return "telefon";
+    if (/^tel:/i.test(href) && !/\p{L}{2,}/u.test(name)) return "telefon";
+    if (SHORTCODE_RE.test(name)) return "kod";
+    if (EMAIL_RE.test(name)) return "e-mail";
+    return null;
+  }
+  function focusContext(el) {
+    if (!el || el.nodeType !== 1) return null;
+    const name = accName(el);
+    const kind = contactKind(el, name);
+    const lmEl = landmarkOf(el);
+    const lmRole = lmEl ? landmarkRole(lmEl) : null;
+    const landmark = lmEl ? { role: lmRole, label: LANDMARK_PL[lmRole], name: lmRole === "main" ? "" : accName(lmEl).slice(0, 60) } : null;
+    // ścieżka regionów od zewnętrznego — do odróżnienia wejścia do regionu (czytnik ogłasza) od wyjścia (cisza)
+    const path = [];
+    for (let n = lmEl; n; n = landmarkOf(n)) path.unshift(reg(n));
+    const L = ctxLists(!!kind);
+    // najbliższy wcześniejszy nagłówek — tylko z tego samego regionu (nagłówek z <main> nie opisuje numeru w stopce)
+    let heading = null;
+    for (const h of L.headings) if (precedes(h, el)) heading = h; else if (heading) break;
+    if (heading && landmarkOf(heading) !== lmEl) heading = null;
+    const out = { kind, landmark, path, heading: heading ? accName(heading).slice(0, 90) : null };
+    if (!kind) return out;
+    // tekst obok: najbliższy blok z elementem (akapit, punkt listy, komórka, zwykły blok), bez nazw linków i przycisków
+    const block = flatClosest(flatParent(el), (n) => n.nodeType === 1 && (["P", "LI", "TD", "TH", "DD", "DT", "LABEL", "FIGCAPTION"].includes(n.tagName) || /^(block|flex|grid|list-item|table-cell)$/.test(getComputedStyle(n).display)));
+    if (block) {
+      let t = norm(block.innerText || "");
+      for (const c of block.querySelectorAll('a,button,[role="button"],[role="link"]')) t = t.replace(norm(c.innerText || ""), " ");
+      t = norm(t);
+      // opis = prawdziwe słowo (≥ 4 litery); same godziny i skróty dni („pon.–pt. 8–20”) nie mówią, czyj to numer
+      if (/\p{L}{4,}/u.test(t.replace(/\b(godz|godzin[ay]?|poniedzia\p{L}*|wtorek|środa|czwartek|piątek|sobota|niedziela|dni robocze)\b/giu, "")) && t.length < 300) out.local = t.slice(0, 120);
+    }
+    const desc = norm(`${idrefText(el, "aria-describedby")} ${el.getAttribute("title") || ""}`);
+    if (desc && /\p{L}{3,}/u.test(desc)) out.describedBy = desc.slice(0, 120);
+    let visual = null;
+    for (const v of L.visual) {
+      if (heading && !precedes(heading, v)) continue;
+      if (precedes(v, el)) visual = v; else break;
+    }
+    if (visual && landmarkOf(visual) !== lmEl) visual = null; // „nagłówek” z innego regionu nie opisuje tego elementu
+    if (visual) out.visual = norm(visual.innerText).slice(0, 90);
+    out.digitsRun = kind === "telefon" && /\d{7,}/.test(name.replace(/^\+/, ""));
+    return out;
+  }
+
   function headingContext(el) {
     let anc = flatParent(el);
     for (let d = 0; anc && d < 8; d++, anc = flatParent(anc)) {
@@ -551,24 +652,12 @@ export function pageLib() {
 
       // „Possible heading” — tekst wyglądający jak nagłówek bez semantyki nagłówka
       if (["P", "DIV", "SPAN", "STRONG", "B", "FONT"].includes(tag)) {
-        const own = norm(Array.from(el.childNodes).filter((c) => c.nodeType === 3).map((c) => c.data).join(" "));
-        if (own.length < 3) continue;
-        const text = norm(el.innerText);
-        if (text.length < 3 || text.length > 100 || !/\p{L}{3,}/u.test(text)) continue;
-        if (el.querySelector("div,p,ul,ol,li,h1,h2,h3,h4,h5,h6,section,article,table,img,svg,button,a,input,select,textarea")) continue;
-        const cs = getComputedStyle(el);
-        const size = parseFloat(cs.fontSize) || 0;
-        const weight = parseInt(cs.fontWeight, 10) || 400;
-        const cls = typeof el.className === "string" ? el.className : "";
-        const headingClass = /(^|[\s_-])(h[1-6]|heading|headline|title|tytul|naglowek)([\s_-]|$)/i.test(cls);
-        const looksLikeHeading = size >= 24 || (size >= 18.66 && weight >= 700) || (headingClass && size >= 16 && weight >= 600);
-        if (!looksLikeHeading) continue;
-        if (flatClosest(el, (n) => ["heading", "link", "button", "tab", "menuitem", "option", "columnheader", "rowheader"].includes(getRole(n)) || ["LABEL", "LEGEND", "CAPTION", "SUMMARY", "TH"].includes(n.tagName))) continue;
-        if (!srVisible(el) || !onScreen(el)) continue;
-        const k = text.toLowerCase();
+        const ph = pseudoHeading(el);
+        if (!ph) continue;
+        const k = ph.text.toLowerCase();
         if (seenPseudo.has(k)) continue;
         seenPseudo.add(k);
-        out.pseudoHeadings.push({ text, size: cs.fontSize, weight: cs.fontWeight, ...describe(el) });
+        out.pseudoHeadings.push({ ...ph, ...describe(el) });
       }
     }
 
@@ -1792,6 +1881,7 @@ export function pageLib() {
         attrs, idrefs, contrast, handlers: frameworkHandlers(el), obscured: obscureInfo(el),
         lang: langEl ? langEl.getAttribute("lang") : null, inConsent: !!flatClosest(el, (n) => n.nodeType === 1 && isConsentEl(n)),
         ancestors, children: kidsSrc.slice(0, 40).map(lab), childCount: kidsSrc.length,
+        ctx: (() => { try { return focusContext(el); } catch { return null; } })(),
       };
     } finally {
       teardown();
@@ -1847,6 +1937,7 @@ export function pageLib() {
       inAriaHidden: !!flatClosest(el, (n) => n.getAttribute && n.getAttribute("aria-hidden") === "true"),
       visibleText: visibleText.slice(0, 200), y: Math.round(r.top + window.scrollY),
       obscured: tiny || hidden ? null : obscureInfo(el),
+      ctx: (() => { try { return focusContext(el); } catch { return null; } })(),
     };
   }
 
@@ -1858,7 +1949,7 @@ export function pageLib() {
     inspectEl, deepActive, actState, actFocus, actPoint, activationCandidates, noiseWatch,
     announceStart, announceStop, activeRef, refEl2, dialogList, dialogInfo, focusInside, dialogClose,
     widgetCandidates, widgetState, widgetFocus, audioScan, siteSignature,
-    formCandidates, formPrepare, formSubmit, formResult, formRestore, hasServiceWorker, pageFacts,
+    formCandidates, formPrepare, formSubmit, formResult, formRestore, hasServiceWorker, pageFacts, focusContext,
     lastButton: null, _consentEls: consentEls,
   };
   return true;

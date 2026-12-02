@@ -48,6 +48,9 @@ function analyse(r, noisy) {
 }
 
 export async function testActivation({ page, context, ref, compareClick = true, isButton = true, noiseDone = false }) {
+  // tel:, mailto:, sms: — Enter otworzyłby program zewnętrzny (telefon, poczta); nie testujemy
+  const proto = await page.evaluate((r) => { const el = window.__wa.refEl2(r); const m = el && /^(tel|mailto|sms|callto|skype|facetime)\s*:/i.exec(el.getAttribute("href") || ""); return m ? m[1].toLowerCase() : null; }, ref).catch(() => null);
+  if (proto) return { verdict: "external", note: `link ${proto}: otwiera zewnętrzny program — testu nie uruchomiono` };
   const state = () => page.evaluate((r) => window.__wa.actState(r), ref);
   const popups = [];
   const onPage = (p) => popups.push(p);

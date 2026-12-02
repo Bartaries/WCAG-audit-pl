@@ -229,7 +229,10 @@ await page.exposeBinding("__waPickMode", (src, on) => { toUi("setPickMode", on);
 // Dziennik: dla fokusu dopisujemy, co powie czytnik (drzewo dostępności)
 const logSeen = []; // tylko do trybu testowego
 await page.exposeBinding("__waLog", async (src, evt) => {
-  if (evt.type === "focus") evt.speak = await speakOf("window.__waLastFocus");
+  if (evt.type === "focus") {
+    evt.speak = await speakOf("window.__waLastFocus");
+    evt.ctx = await page.evaluate(() => window.__wa && window.__wa.focusContext(window.__waLastFocus)).catch(() => null);
+  }
   if (opts.selftest) logSeen.push(evt);
   await toUi("logEvent", evt);
 });

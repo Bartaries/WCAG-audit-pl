@@ -210,6 +210,23 @@ export function qualityFindings(q, axeBP, ownRaw) {
   return F;
 }
 // Regiony (punkty orientacyjne) — z drzewa dostępności z symulacji czytnika
+// Numer telefonu zapisany ciągiem cyfr — czytnik zwykle przeczyta go jako jedną liczbę („dwieście dwadzieścia jeden milionów…”)
+export function phoneDigitsQuality(s) {
+  if (!s || !s.steps) return [];
+  const hit = s.steps.map((st, k) => [st, k + 1]).filter(([st]) => st.ctx && st.ctx.digitsRun && st.ax && !st.axIgnored);
+  if (!hit.length) return [];
+  return [{
+    id: "phone-digits-run", source: "own", kind: "quality", level: "noise",
+    title: `Numer telefonu bez odstępów — ${hit.length}×`,
+    basis: "Poza oceną WCAG — wymowa. Czytniki czytają długi ciąg cyfr jako jedną liczbę.",
+    what: "Nazwa elementu to numer zapisany jednym ciągiem cyfr (np. 221234567).",
+    why: "Czytnik zwykle przeczyta „dwieście dwadzieścia jeden milionów sto dwadzieścia trzy tysiące…” zamiast numeru — trudno go zapamiętać i wybrać.",
+    fix: "Zapisz numer w grupach („22 123 45 67”, „601 110 000”); w href zostaw ciąg cyfr: <a href=\"tel:+48221234567\">22 123 45 67</a>.",
+    table: { head: ["Nr Tab", "Co słychać"], rows: hit.map(([st, k]) => [String(k), st.ax.text]) },
+    occurrences: hit.map(([st, k]) => ({ ...st, note: `Tab nr ${k}` })),
+  }];
+}
+
 export function landmarkQuality(s) {
   if (!s || !s.lists || !s.lists.landmarks) return [];
   const L = s.lists.landmarks;

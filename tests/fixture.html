@@ -31,7 +31,8 @@
   okno „Otwórz warunki promocji” poprawne (NIE zgłaszać), „Otwórz formularz oddzwonienia” — fokus zostaje, brak Esc, brak aria-modal;
   zakładki „Pakiety” poprawne, „Okres umowy” bez strzałek + 2 przystanki Tab; <audio autoplay loop> bez kontrolek (1.4.2);
   formularz „Zapis na newsletter” poprawny, „Zamów rozmowę” — błąd tylko kolorem, „Zapytanie ofertowe” — tylko serwer (fetch POST, blokowany);
-  pułapka klawiatury na końcu strony (2.1.2); podstrona-b.html — inna kolejność menu, inna nazwa linku, pomoc w nagłówku.
+  pułapka klawiatury na końcu strony (2.1.2); dane kontaktowe: „221234567” i e-mail bez kontekstu, trzy numery w sekcji
+  „Kontakt” rozróżnione tylko wizualnie (span zamiast nagłówka), „Infolinia serwisowa: 22 333 00 00” poprawnie (NIE zgłaszać); podstrona-b.html — inna kolejność menu, inna nazwa linku, pomoc w nagłówku.
   Link „Przejdź do treści” → #brak-celu (nie działa), „Skip to main content” działa, logo z aria-label „Przejdź do
   głównej treści” prowadzi na inną stronę (2.4.4 — przypadek spotkany na prawdziwej stronie). Klawisz „s” → fokus w wyszukiwarce (2.1.4).
   Pasek czatu (position:fixed na dole) zasłania fokus przy przechodzeniu Tabem w dół strony (2.4.11).
@@ -217,6 +218,18 @@
     <form id="form-good" novalidate aria-label="Zapis na newsletter"><div id="fg-sum" role="alert"></div><label for="fg-mail">E-mail</label> <input id="fg-mail" type="email" aria-describedby="fg-err"><span id="fg-err"></span> <button>Zapisz</button></form>
     <form id="form-bad" novalidate aria-label="Zamów rozmowę"><label for="fb-tel">Telefon</label> <input id="fb-tel" type="tel"> <button>Zamów</button></form>
     <form id="form-srv" aria-label="Zapytanie ofertowe"><label for="fs-name">Firma</label> <input id="fs-name" name="firma"> <button>Wyślij zapytanie</button></form>
+</section>
+<!-- dane kontaktowe: goły numer i adres poza regionami (zgłosić), numery rozróżnione tylko wizualnie (zgłosić),
+     numer z opisem w tym samym akapicie (NIE zgłaszać) -->
+<div class="kontakt-pasek"><a href="tel:221234567">221234567</a> <span>pon.–pt. 8–20</span> <a href="mailto:biuro@example.com">biuro@example.com</a></div>
+<section aria-label="Kontakt">
+  <h2>Numery kontaktowe</h2>
+  <span style="font-size:22px;font-weight:700">Klienci indywidualni</span>
+  <div><a href="tel:221110000">22 111 00 00</a> <a href="tel:601110000">601 110 000</a></div>
+  <span style="font-size:22px;font-weight:700">Firmy</span>
+  <div><a href="tel:602220000">602 220 000</a></div>
+  <h3>Serwis</h3>
+  <p>Infolinia serwisowa: <a href="tel:223330000">22 333 00 00</a></p>
 </section>
 <div class="trap"><label>Kod polecający <input id="trap1"></label> <label>Kod zniżki <input id="trap2"></label></div>
 

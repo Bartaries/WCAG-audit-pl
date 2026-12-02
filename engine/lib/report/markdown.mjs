@@ -271,7 +271,21 @@ const tabRow = (st, k) => {
   if (st.frameSteps) notes.push(`ramka: ${st.frameSteps + 1} ${plural(st.frameSteps + 1, "krok", "kroki", "kroków")} Tab wewnątrz`);
   return [String(k), st.ax ? st.ax.text : (st.axIgnored ? "(cisza — element ignorowany)" : "—"), `\`${loc(st)}\``, notes.join("; ")];
 };
-const tabText = sr && sr.steps ? sr.steps.map((st, k) => tabRow(st, k + 1)).map((r) => `${r[0].padStart(3)}. ${r[1]}${r[3] ? `   [${r[3]}]` : ""}\n     ${r[2].replace(/`/g, "")}`).join("\n") : "";
+// Przy zmianie regionu lub nagłówka — linia kontekstu (czytnik przy Tabie ogłosi tylko zmianę regionu, nagłówka nie przeczyta)
+const ctxKey = (c) => (c ? `${(c.path || []).join("/")}|${c.heading || ""}` : "");
+const ctxLine = (st, prev) => {
+  const c = st.ctx;
+  if (!c || ctxKey(c) === ctxKey(prev && prev.ctx)) return "";
+  const pc = prev && prev.ctx;
+  const lmNow = c.landmark ? c.landmark.label + (c.landmark.name ? " „" + c.landmark.name + "”" : "") : "brak regionu";
+  const pathNow = (c.path || []).join("/"), pathPrev = pc ? (pc.path || []).join("/") : null;
+  let lm;
+  if (pc && pathNow === pathPrev) lm = `region bez zmian (${lmNow})`;
+  else if (pc && (c.path || []).length < (pc.path || []).length && (c.path || []).every((x, i) => (pc.path || [])[i] === x)) lm = `wyjście z regionu „${pc.landmark ? pc.landmark.label : "?"}” do: ${lmNow} (czytnik nic nie ogłosi)`;
+  else lm = `region: ${lmNow}${c.landmark ? " (czytnik to ogłosi)" : " (czytnik nic nie ogłosi)"}`;
+  return `     ▸ ${lm} · nagłówek: ${c.heading ? `„${c.heading}” (przy Tabie nieczytany)` : "brak"}\n`;
+};
+const tabText = sr && sr.steps ? sr.steps.map((st, k) => [tabRow(st, k + 1), ctxLine(st, sr.steps[k - 1])]).map(([r, c]) => `${c}${r[0].padStart(3)}. ${r[1]}${r[3] ? `   [${r[3]}]` : ""}\n     ${r[2].replace(/`/g, "")}`).join("\n") : "";
 const srTxtPath = opts.outDir ? join(opts.outDir, "czytnik.txt") : opts.out ? opts.out.replace(/\.md$/i, "") + "_czytnik.txt" : "";
 
 md += `## 7. 🗣️ Symulacja czytnika ekranu\n\n`;
